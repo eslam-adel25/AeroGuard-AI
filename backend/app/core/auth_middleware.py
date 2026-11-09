@@ -1,12 +1,80 @@
 import os
+import hashlib
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from ..database.session import get_db
-from ..models.models import User
+from ..models.runtime_models import models_for_session
 from .security import verify_token
+
+
+@dataclass(frozen=True)
+class VerifiedCentralIdentity:
+    user_id: UUID
+    customer_profile_id: UUID
+    local_role: str
+    verified_at: datetime
+
+
+def resolve_local_identity_projection(
+    db: Session,
+    verified_identity: VerifiedCentralIdentity,
+) -> dict:
+    if db.info.get("aeroguard_runtime_profile") != "local":
+        raise RuntimeError("Local identity projections require a Local session.")
+    models = models_for_session(db)
+    if verified_identity.local_role not in {"Admin", "Administrator", "Officer"}:
+        raise HTTPException(status_code=403, detail="Customer access required")
+    now = datetime.now(timezone.utc)
+    if (
+        verified_identity.verified_at.tzinfo is None
+        or verified_identity.verified_at > now
+    ):
+        raise HTTPException(status_code=401, detail="Central identity result is invalid")
+
+    projection = (
+        db.query(models.LocalIdentityUser)
+        .filter(
+            models.LocalIdentityUser.user_id == verified_identity.user_id,
+            models.LocalIdentityUser.customer_profile_id
+            == verified_identity.customer_profile_id,
+            models.LocalIdentityUser.local_role == verified_identity.local_role,
+            models.LocalIdentityUser.account_status == "ACTIVE",
+            models.LocalIdentityUser.is_verified.is_(True),
+        )
+        .first()
+    )
+    if projection is None:
+        raise HTTPException(status_code=403, detail="Local identity is not active")
+    profile = projection.customer_profile
+    entitlement_expires_at = (
+        profile.entitlement_expires_at if profile is not None else None
+    )
+    if entitlement_expires_at is not None and entitlement_expires_at.tzinfo is None:
+        entitlement_expires_at = entitlement_expires_at.replace(tzinfo=timezone.utc)
+    if (
+        profile is None
+        or profile.account_status != "ACTIVE"
+        or profile.workflow_status != "PLATFORM_CUSTOMER"
+        or (
+            entitlement_expires_at is not None
+            and entitlement_expires_at <= now
+        )
+    ):
+        raise HTTPException(status_code=403, detail="Local customer entitlement is not active")
+    return {
+        "user_id": str(projection.user_id),
+        "role": projection.local_role,
+        "customer_profile_id": str(profile.customer_profile_id),
+        "is_verified": True,
+        "workflow_status": profile.workflow_status,
+        "account_status": projection.account_status,
+        "_user": projection,
+    }
 
 
 def is_admin_role(role_name: str | None) -> bool:
@@ -18,7 +86,7 @@ def _email_verification_required() -> bool:
     return value in {"1", "true", "yes", "on"}
 
 
-def user_access_metadata(user: User) -> dict:
+def user_access_metadata(user: object) -> dict:
     from .tenant import customer_profile_for_user
 
     profile = customer_profile_for_user(user)
@@ -59,7 +127,7 @@ def user_access_metadata(user: User) -> dict:
     }
 
 
-def ensure_user_can_access_platform(user: User) -> None:
+def ensure_user_can_access_platform(user: object) -> None:
     role_name = user.role.role_name if user.role else None
     if role_name == "Owner":
         raise HTTPException(
@@ -102,7 +170,7 @@ def ensure_user_can_access_platform(user: User) -> None:
     # not enabled when their accounts were created.
 
 
-def ensure_platform_owner_active(user: User) -> None:
+def ensure_platform_owner_active(user: object) -> None:
     if not user.role or user.role.role_name != "Owner":
         raise HTTPException(status_code=403, detail="Owner access required")
     if (user.status or "").strip().lower() != "active":
@@ -111,10 +179,17 @@ def ensure_platform_owner_active(user: User) -> None:
         raise HTTPException(status_code=403, detail="Email not verified")
 
 
-def load_user_from_token(token: str, db: Session) -> User:
-    payload = verify_token(token)
+def load_user_from_token(token: str, db: Session):
+    if db.info.get("aeroguard_runtime_profile") == "local":
+        return load_local_identity(token, db)["_user"]
+    payload = verify_token(token, audience="aeroguard-desktop") or verify_token(token)
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    if payload.get("aud") == "aeroguard-desktop":
+        raise HTTPException(
+            status_code=403,
+            detail="Desktop tokens are restricted to DPoP-protected Desktop endpoints",
+        )
 
     raw_user_id = payload.get("user_id")
     try:
@@ -122,19 +197,67 @@ def load_user_from_token(token: str, db: Session) -> User:
     except (TypeError, ValueError, AttributeError):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
+    models = models_for_session(db)
     user = (
-        db.query(User)
+        db.query(models.User)
         .options(
-            joinedload(User.role),
-            joinedload(User.customer_profile),
-            joinedload(User.customer_membership),
+            joinedload(models.User.role),
+            joinedload(models.User.customer_profile),
+            joinedload(models.User.customer_membership),
         )
-        .filter(User.user_id == user_id)
+        .filter(models.User.user_id == user_id)
         .first()
     )
     if user is None:
         raise HTTPException(status_code=401, detail="User no longer exists")
     return user
+
+
+def load_local_identity(token: str, db: Session) -> dict:
+    if db.info.get("aeroguard_runtime_profile") != "local":
+        raise RuntimeError("Local session authentication requires a Local runtime.")
+    if not isinstance(token, str) or not token or len(token) > 512:
+        raise HTTPException(status_code=401, detail="Invalid or expired Local session")
+    models = models_for_session(db)
+    token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    session_record = (
+        db.query(models.LocalSession)
+        .filter(
+            models.LocalSession.token == token_digest,
+            models.LocalSession.revoked.is_(False),
+        )
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if (
+        session_record is None
+        or session_record.expires_at is None
+        or (
+            session_record.expires_at.replace(tzinfo=timezone.utc)
+            if session_record.expires_at.tzinfo is None
+            else session_record.expires_at
+        )
+        <= now
+    ):
+        raise HTTPException(status_code=401, detail="Invalid or expired Local session")
+    user = (
+        db.query(models.LocalIdentityUser)
+        .filter(models.LocalIdentityUser.user_id == session_record.user_id)
+        .first()
+    )
+    if user is None:
+        raise HTTPException(status_code=401, detail="Local identity is unavailable")
+    identity = resolve_local_identity_projection(
+        db,
+        VerifiedCentralIdentity(
+            user_id=user.user_id,
+            customer_profile_id=user.customer_profile_id,
+            local_role=user.local_role,
+            verified_at=now,
+        ),
+    )
+    identity["_local_session"] = session_record
+    return identity
 
 
 async def get_authenticated_user(
@@ -143,6 +266,7 @@ async def get_authenticated_user(
     db: Session = Depends(get_db),
 ):
     """Resolve the current identity and role from the database, not JWT claims."""
+    models_for_session(db)
     bearer_token = None
     if authorization and authorization.startswith("Bearer "):
         bearer_token = authorization.split(" ", 1)[1].strip()
@@ -153,6 +277,8 @@ async def get_authenticated_user(
     if not bearer_token:
         raise HTTPException(status_code=401, detail="Unauthorized: No token provided")
 
+    if db.info.get("aeroguard_runtime_profile") == "local":
+        return load_local_identity(bearer_token, db)
     user = load_user_from_token(bearer_token, db)
     identity = user_access_metadata(user)
     identity["_user"] = user
@@ -210,14 +336,21 @@ def role_required(allowed_roles: list):
 
 
 def is_user_currently_authorized(
-    user_id: str, feature: str | None = None
+    user_id: str,
+    feature: str | None = None,
+    session_factory=None,
 ) -> bool:
     from ..database.session import SessionLocal
-    from ..models.models import User
+    from ..models.runtime_models import models_for_session
     from sqlalchemy.orm import joinedload
 
-    db = SessionLocal()
+    factory = session_factory or SessionLocal
+    db = factory()
     try:
+        models = models_for_session(db)
+        if db.info.get("aeroguard_runtime_profile") == "local":
+            return False
+        User = models.User
         try:
             parsed_user_id = UUID(str(user_id))
         except (TypeError, ValueError, AttributeError):

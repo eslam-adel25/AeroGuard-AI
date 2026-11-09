@@ -83,18 +83,34 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(data: dict[str, Any]) -> str:
+def create_access_token(
+    data: dict[str, Any],
+    expires_delta: timedelta | None = None,
+) -> str:
     to_encode = dict(data)
-    expire = datetime.now(timezone.utc) + timedelta(minutes=int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")))
+    expire = datetime.now(timezone.utc) + (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")))
+    )
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, _get_secret_key(), algorithm=_get_algorithm())
 
 
-def verify_token(token: str) -> Optional[dict[str, Any]]:
+def verify_token(
+    token: str,
+    *,
+    audience: str | None = None,
+) -> Optional[dict[str, Any]]:
     try:
         if not isinstance(token, str) or not token.strip():
             return None
-        payload = jwt.decode(token, _get_secret_key(), algorithms=[_get_algorithm()])
+        payload = jwt.decode(
+            token,
+            _get_secret_key(),
+            algorithms=[_get_algorithm()],
+            audience=audience,
+        )
         if not isinstance(payload, dict):
             return None
         return payload

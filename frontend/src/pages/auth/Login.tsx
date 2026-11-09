@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import api, {
   authService,
@@ -17,6 +17,7 @@ import api, {
   persistAuthState,
   type AuthState,
 } from "../../services/api";
+import { getPortalUrl } from "../../config/portal";
 import surveillanceImg from "../../assets/images/auth/surveillance-control-room.png";
 
 interface LoginProps {
@@ -26,6 +27,7 @@ interface LoginProps {
 const Login = ({ onLoginSuccess }: LoginProps) => {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -60,6 +62,15 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
         persistAuthState(identity.data);
         onLoginSuccess(token, identity.data);
         window.dispatchEvent(new Event("auth:login"));
+        const authorizationQuery = new URLSearchParams(location.search).get(
+          "desktopAuthorization",
+        );
+        if (authorizationQuery) {
+          navigate(
+            `/desktop/authorize${authorizationQuery.startsWith("?") ? authorizationQuery : `?${authorizationQuery}`}`,
+            { replace: true },
+          );
+        }
       } else {
         setError(t("auth.invalidCredentials"));
       }
@@ -76,6 +87,26 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
     }
   };
 
+  const handleDesktopConnect = async () => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    setLoading(true);
+    setError("");
+    try {
+      const { user } = await bridge.connectAccount();
+      onLoginSuccess("", user);
+      window.dispatchEvent(new Event("auth:login"));
+    } catch (requestError: unknown) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : t("auth.invalidCredentials"),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0c0e12] text-white font-sans flex flex-col">
       {/* Header */}
@@ -86,12 +117,12 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
           </div>
           <span className="text-xl font-bold tracking-tight">AeroGuard AI</span>
         </div>
-        <Link
-          to="/register"
+        <a
+          href={getPortalUrl("register")}
           className="text-sm font-medium hover:text-gray-300 transition-colors"
         >
           Create Account
-        </Link>
+        </a>
       </header>
 
       {/* Main Section */}
@@ -131,10 +162,37 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
           <div className="mb-10">
             <h2 className="text-4xl font-bold mb-3">Welcome Back</h2>
             <p className="text-gray-400">
-              Please enter your credentials to access your secure node.
+              {window.aeroguardDesktop?.isDesktop
+                ? "Connect your AeroGuard account to this Desktop."
+                : "Please enter your credentials to access your secure node."}
             </p>
           </div>
 
+          {window.aeroguardDesktop?.isDesktop ? (
+            <div className="space-y-6">
+              <p className="text-sm leading-6 text-gray-400">
+                Connect this Desktop to your AeroGuard account in your browser.
+                Your Central credentials are never entered into the Desktop.
+              </p>
+              {error && (
+                <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl text-sm font-medium">
+                  {error}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleDesktopConnect}
+                disabled={loading}
+                className="w-full bg-[#adc6ff] hover:bg-[#97b8ff] text-[#0c0e12] font-bold py-4 rounded-xl transition-all shadow-lg shadow-[#adc6ff]/10 active:scale-[0.99] flex items-center justify-center gap-2 uppercase tracking-widest text-sm disabled:opacity-60"
+              >
+                {loading ? (
+                  <Loader2 className="animate-spin" size={20} />
+                ) : (
+                  "CONNECT ACCOUNT"
+                )}
+              </button>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-6">
             {notice && (
               <div className="rounded-xl border border-blue-400/20 bg-blue-400/10 p-4 text-sm text-blue-200">
@@ -225,16 +283,17 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               )}
             </button>
           </form>
+          )}
 
           <div className="mt-12 pt-8 border-t border-white/5 flex flex-col items-center">
             <p className="text-gray-400 text-sm mb-10">
               Don't have an AeroGuard account?{" "}
-              <Link
-                to="/register"
+              <a
+                href={getPortalUrl("register")}
                 className="font-bold text-white hover:underline ml-1"
               >
                 Create Account
-              </Link>
+              </a>
             </p>
 
             <div className="flex items-center gap-12">
@@ -248,7 +307,9 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               <div className="flex flex-col items-center gap-1.5 opacity-40 hover:opacity-100 transition-opacity">
                 <Lock size={18} className="text-gray-300" />
                 <span className="text-[10px] font-bold uppercase tracking-tighter text-gray-400">
-                  AES-256
+                  {window.aeroguardDesktop?.isDesktop
+                    ? "OS-ENCRYPTED"
+                    : "AES-256"}
                 </span>
               </div>
             </div>

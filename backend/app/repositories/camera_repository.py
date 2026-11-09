@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from ..core.customer_features import enforce_camera_quota
-from ..models.models import Camera, CustomerProfile, User
+from ..models.runtime_models import models_for_session
 from ..core.tenant import tenant_owner_filter
 from ..core.tenant import customer_profile_for_user
 
@@ -9,10 +9,14 @@ from ..core.tenant import customer_profile_for_user
 class CameraRepository:
     def __init__(self, db: Session):
         self.db = db
+        models = models_for_session(db)
+        self.Camera = models.Camera
+        self.CustomerProfile = models.CustomerProfile
+        self.User = models.User
 
     def add_camera(
         self,
-        camera_data: Camera,
+        camera_data,
         owner_id=None,
         customer_profile_id=None,
         platform_owner: bool = False,
@@ -20,8 +24,8 @@ class CameraRepository:
         if owner_id:
             camera_data.owner_id = owner_id
         owner = (
-            self.db.query(User)
-            .filter(User.user_id == camera_data.owner_id)
+            self.db.query(self.User)
+            .filter(self.User.user_id == camera_data.owner_id)
             .first()
             if camera_data.owner_id
             else None
@@ -33,9 +37,9 @@ class CameraRepository:
                     detail="A customer profile is required to create a camera",
                 )
             profile = (
-                self.db.query(CustomerProfile)
+                self.db.query(self.CustomerProfile)
                 .filter(
-                    CustomerProfile.customer_profile_id == customer_profile_id
+                    self.CustomerProfile.customer_profile_id == customer_profile_id
                 )
                 .first()
             )
@@ -58,7 +62,20 @@ class CameraRepository:
                 self.db, str(profile.customer_profile_id)
             )
         elif camera_data.owner_id:
-            enforce_camera_quota(self.db, str(camera_data.owner_id))
+            if getattr(self.db, "info", {}).get("aeroguard_runtime_profile") == "local":
+                from ..services.local_entitlement import require_camera_quota
+
+                require_camera_quota(
+                    self.db,
+                    {
+                        "user_id": str(camera_data.owner_id),
+                        "role": getattr(owner, "local_role", None),
+                        "customer_profile_id": str(profile.customer_profile_id),
+                    },
+                    str(profile.customer_profile_id),
+                )
+            else:
+                enforce_camera_quota(self.db, str(camera_data.owner_id))
         try:
             self.db.add(camera_data)
             self.db.commit()
@@ -75,6 +92,7 @@ class CameraRepository:
         customer_profile_id=None,
         platform_wide: bool = False,
     ):
+        Camera = self.Camera
         query = self.db.query(Camera)
         if platform_wide:
             return query.all()
@@ -101,6 +119,7 @@ class CameraRepository:
         customer_profile_id=None,
         platform_wide: bool = False,
     ):
+        Camera = self.Camera
         query = self.db.query(Camera).filter(Camera.camera_id == camera_id)
         if platform_wide:
             return query.first()

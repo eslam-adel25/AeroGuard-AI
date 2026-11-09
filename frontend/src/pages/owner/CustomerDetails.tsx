@@ -16,7 +16,10 @@ import {
   type OwnerCustomerActivation,
   type OwnerCustomerConfiguration,
   type OwnerCustomerDetails as CustomerDetailsData,
+  type OwnerCustomerPermissions,
+  type OwnerFeatureOption,
 } from "../../services/ownerService";
+import CustomerSubscriptionsPanel from "./CustomerSubscriptionsPanel";
 
 interface ConfigurationForm {
   max_camera_count: string;
@@ -37,6 +40,7 @@ const workflowStatusKey: Record<string, string> = {
   UNREAD: "owner.status.unread",
   UNDER_REVIEW: "owner.status.underReview",
   PLATFORM_CUSTOMER: "owner.status.platformCustomer",
+  REJECTED: "owner.status.rejected",
 };
 
 const accountStatusKey: Record<string, string> = {
@@ -57,6 +61,14 @@ const requestErrorKey: Record<string, string> = {
   "Maximum camera count is invalid": "owner.errors.cameraCountInvalid",
   "Customer is not active": "owner.errors.customerNotActive",
   "Customer is not inactive": "owner.errors.customerNotInactive",
+  "Customer cannot be rejected": "owner.errors.rejectionFailed",
+  "Customer cannot be reconsidered": "owner.errors.reconsiderationFailed",
+  "Rejection message is required": "owner.errors.rejectionMessageRequired",
+  "Feature permissions require a platform customer":
+    "owner.errors.permissionsUnavailable",
+  "Disable all-feature access before changing individual features":
+    "owner.errors.disableAllFeaturesFirst",
+  "Unknown customer feature": "owner.errors.unknownFeature",
 };
 
 const CustomerDetails = () => {
@@ -67,11 +79,17 @@ const CustomerDetails = () => {
   const requestSequence = useRef(0);
   const currentProfileId = useRef(customerProfileId);
   const [customer, setCustomer] = useState<CustomerDetailsData | null>(null);
+  const [featureOptions, setFeatureOptions] = useState<OwnerFeatureOption[]>([]);
+  const [permissions, setPermissions] =
+    useState<OwnerCustomerPermissions | null>(null);
   const [loadedProfileId, setLoadedProfileId] = useState<string | null>(null);
   const [form, setForm] = useState<ConfigurationForm | null>(null);
   const [loading, setLoading] = useState(true);
+  const [permissionsLoading, setPermissionsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [permissionSaving, setPermissionSaving] = useState<string | null>(null);
   const [transitioning, setTransitioning] = useState(false);
+  const [rejectionMessage, setRejectionMessage] = useState("");
   const [errorKey, setErrorKey] = useState("");
   const [errorProfileId, setErrorProfileId] = useState<string | null>(null);
 
@@ -86,12 +104,23 @@ const CustomerDetails = () => {
     setErrorKey("");
     setErrorProfileId(null);
     setCustomer(null);
+    setFeatureOptions([]);
+    setPermissions(null);
     setLoadedProfileId(null);
     setForm(null);
     setSaving(false);
+    setPermissionSaving(null);
     setTransitioning(false);
+    setPermissionsLoading(true);
     try {
-      const customerResponse = await ownerService.getCustomer(profileId);
+      const [customerResponse, featuresResponse] = await Promise.all([
+        ownerService.getCustomer(profileId),
+        ownerService.listFeatures(),
+      ]);
+      const permissionsResponse =
+        customerResponse.data.workflow_status === "PLATFORM_CUSTOMER"
+          ? await ownerService.getPermissions(profileId)
+          : null;
       if (
         sequence !== requestSequence.current ||
         currentProfileId.current !== profileId
@@ -99,6 +128,8 @@ const CustomerDetails = () => {
         return;
       }
       setCustomer(customerResponse.data);
+      setFeatureOptions(featuresResponse.data);
+      setPermissions(permissionsResponse?.data ?? null);
       setLoadedProfileId(profileId);
       setForm(toForm(customerResponse.data));
     } catch (requestError) {
@@ -110,6 +141,8 @@ const CustomerDetails = () => {
       }
       console.error("Failed to load Owner customer details", requestError);
       setCustomer(null);
+      setFeatureOptions([]);
+      setPermissions(null);
       setLoadedProfileId(null);
       setForm(null);
       setErrorKey("owner.customerLoadFailed");
@@ -120,6 +153,7 @@ const CustomerDetails = () => {
         currentProfileId.current === profileId
       ) {
         setLoading(false);
+        setPermissionsLoading(false);
       }
     }
   }, [customerProfileId]);
@@ -197,7 +231,12 @@ const CustomerDetails = () => {
   };
 
   const runTransition = (
-    action: "under-review" | "activate" | "deactivate" | "reactivate",
+    action:
+      | "under-review"
+      | "activate"
+      | "deactivate"
+      | "reactivate"
+      | "reconsider",
   ) => {
     if (!form) return;
     const profileId = customerProfileId;
@@ -256,6 +295,8 @@ const CustomerDetails = () => {
             navigate("/owner/requests/under-review", { replace: true });
           } else if (action === "activate") {
             navigate("/owner/customers", { replace: true });
+          } else if (action === "reconsider") {
+            navigate("/owner/requests/under-review", { replace: true });
           }
         } catch (requestError) {
           if (
@@ -267,6 +308,167 @@ const CustomerDetails = () => {
           console.error("Failed to update customer workflow", requestError);
           setErrorKey(
             getRequestMessageKey(requestError, "owner.errors.customerUpdateFailed"),
+          );
+        } finally {
+          if (
+            sequence === requestSequence.current &&
+            currentProfileId.current === profileId
+          ) {
+            setTransitioning(false);
+          }
+        }
+      },
+    });
+  };
+
+  const updateAllFeatures = async (allFeatures: boolean) => {
+    const profileId = customerProfileId;
+    const sequence = requestSequence.current;
+    setPermissionSaving("all_features");
+    setErrorKey("");
+    try {
+      const { data } = await ownerService.updateAllFeatures(
+        profileId,
+        allFeatures,
+      );
+      if (
+        sequence !== requestSequence.current ||
+        currentProfileId.current !== profileId
+      ) {
+        return;
+      }
+      setPermissions(data);
+      toast.success(
+        t("owner.success.permissionsSaved"),
+        t("owner.success.permissionsUpdated"),
+      );
+    } catch (requestError) {
+      if (
+        sequence !== requestSequence.current ||
+        currentProfileId.current !== profileId
+      ) {
+        return;
+      }
+      console.error("Failed to update customer feature access", requestError);
+      setErrorKey(
+        getRequestMessageKey(
+          requestError,
+          "owner.errors.permissionUpdateFailed",
+        ),
+      );
+    } finally {
+      if (
+        sequence === requestSequence.current &&
+        currentProfileId.current === profileId
+      ) {
+        setPermissionSaving(null);
+      }
+    }
+  };
+
+  const updateFeaturePermission = async (featureKey: string) => {
+    if (!permissions || permissions.all_features) return;
+    const profileId = customerProfileId;
+    const sequence = requestSequence.current;
+    const isAllowed = !permissions.feature_keys.includes(featureKey);
+    setPermissionSaving(featureKey);
+    setErrorKey("");
+    try {
+      const { data } = await ownerService.updateFeature(
+        profileId,
+        featureKey,
+        isAllowed,
+      );
+      if (
+        sequence !== requestSequence.current ||
+        currentProfileId.current !== profileId
+      ) {
+        return;
+      }
+      setPermissions(data);
+      toast.success(
+        t("owner.success.permissionsSaved"),
+        t("owner.success.permissionsUpdated"),
+      );
+    } catch (requestError) {
+      if (
+        sequence !== requestSequence.current ||
+        currentProfileId.current !== profileId
+      ) {
+        return;
+      }
+      console.error("Failed to update customer feature permission", requestError);
+      setErrorKey(
+        getRequestMessageKey(
+          requestError,
+          "owner.errors.permissionUpdateFailed",
+        ),
+      );
+    } finally {
+      if (
+        sequence === requestSequence.current &&
+        currentProfileId.current === profileId
+      ) {
+        setPermissionSaving(null);
+      }
+    }
+  };
+
+  const rejectCustomer = () => {
+    const message = rejectionMessage.trim();
+    if (!message) {
+      setErrorKey("owner.errors.rejectionMessageRequired");
+      return;
+    }
+
+    const profileId = customerProfileId;
+    const sequence = requestSequence.current;
+    confirm({
+      title: t("owner.confirm.rejectTitle"),
+      description: t("owner.confirm.reject", {
+        name: customer?.full_name,
+      }),
+      confirmLabel: t("owner.actions.reject"),
+      cancelLabel: t("common.cancel"),
+      type: "danger",
+      onConfirm: async () => {
+        if (
+          sequence !== requestSequence.current ||
+          currentProfileId.current !== profileId
+        ) {
+          return;
+        }
+        setTransitioning(true);
+        setErrorKey("");
+        try {
+          const { data } = await ownerService.rejectCustomer(profileId, message);
+          if (
+            sequence !== requestSequence.current ||
+            currentProfileId.current !== profileId
+          ) {
+            return;
+          }
+          setCustomer(data);
+          setForm(toForm(data));
+          setRejectionMessage("");
+          toast.success(
+            t("owner.success.customerUpdated"),
+            t("owner.success.rejected"),
+          );
+          navigate("/owner/requests/rejected", { replace: true });
+        } catch (requestError) {
+          if (
+            sequence !== requestSequence.current ||
+            currentProfileId.current !== profileId
+          ) {
+            return;
+          }
+          console.error("Failed to reject customer registration", requestError);
+          setErrorKey(
+            getRequestMessageKey(
+              requestError,
+              "owner.errors.rejectionFailed",
+            ),
           );
         } finally {
           if (
@@ -306,10 +508,18 @@ const CustomerDetails = () => {
     form.max_camera_count.trim() !== "" &&
     Number.isInteger(Number(form.max_camera_count)) &&
     Number(form.max_camera_count) >= 0;
+  const workflowLink =
+    customer.workflow_status === "REJECTED"
+      ? "/owner/requests/rejected"
+      : customer.workflow_status === "PLATFORM_CUSTOMER"
+        ? "/owner/customers"
+        : customer.workflow_status === "UNDER_REVIEW"
+          ? "/owner/requests/under-review"
+          : "/owner/requests/unread";
 
   return (
     <section className="mx-auto max-w-5xl">
-      <Link to="/owner/requests/unread" className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white">
+      <Link to={workflowLink} className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-white">
         <ArrowLeft size={16} /> {t("owner.details.customerWorkflow")}
       </Link>
       <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
@@ -339,6 +549,11 @@ const CustomerDetails = () => {
           {customer.account_status === "INACTIVE" && (
             <button type="button" disabled={transitioning} onClick={() => runTransition("reactivate")} className="rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-[#07120d] hover:bg-emerald-400 disabled:opacity-40">
               {t("owner.details.reactivate")}
+            </button>
+          )}
+          {customer.workflow_status === "REJECTED" && (
+            <button type="button" disabled={transitioning} onClick={() => runTransition("reconsider")} className="rounded-xl bg-[#adc6ff] px-4 py-2.5 text-sm font-semibold text-[#111722] disabled:opacity-40">
+              {t("owner.details.reconsider")}
             </button>
           )}
         </div>
@@ -401,6 +616,154 @@ const CustomerDetails = () => {
           )}
         </form>
       </div>
+
+      {(customer.workflow_status === "UNREAD" ||
+        customer.workflow_status === "UNDER_REVIEW") &&
+        customer.account_status === "PENDING" && (
+          <section className="mt-6 rounded-2xl border border-rose-400/20 bg-[#111419] p-5">
+            <h2 className="text-lg font-semibold">{t("owner.details.rejectRequest")}</h2>
+            <p className="mt-1 text-sm text-gray-400">
+              {t("owner.details.rejectionMessageDescription")}
+            </p>
+            <label className="mt-4 block text-sm font-medium" htmlFor="rejection-message">
+              {t("owner.details.rejectionMessage")}
+            </label>
+            <textarea
+              id="rejection-message"
+              rows={3}
+              maxLength={1000}
+              required
+              value={rejectionMessage}
+              onChange={(event) => setRejectionMessage(event.target.value)}
+              className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-[#0c0e12] px-3 py-2.5 text-sm outline-none focus:border-rose-300/50"
+            />
+            <button
+              type="button"
+              disabled={transitioning || !rejectionMessage.trim()}
+              onClick={rejectCustomer}
+              className="mt-4 rounded-xl border border-rose-400/30 px-4 py-2.5 text-sm font-medium text-rose-300 hover:bg-rose-500/10 disabled:opacity-40"
+            >
+              {t("owner.details.reject")}
+            </button>
+          </section>
+        )}
+
+      {customer.workflow_status === "REJECTED" && (
+        <section className="mt-6 rounded-2xl border border-amber-300/20 bg-[#111419] p-5">
+          <h2 className="text-lg font-semibold">{t("owner.details.rejectionRecord")}</h2>
+          <p className="mt-3 whitespace-pre-wrap text-sm text-gray-300">
+            {customer.rejection_message}
+          </p>
+          {customer.rejected_at && (
+            <p className="mt-3 text-xs text-gray-500">
+              {t("owner.details.rejectedAt", {
+                date: formatDate(customer.rejected_at, i18n.language),
+              })}
+            </p>
+          )}
+        </section>
+      )}
+
+      {customer.workflow_status === "PLATFORM_CUSTOMER" && (
+        <section className="mt-6 rounded-2xl border border-white/10 bg-[#111419] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">
+                {t("owner.details.featurePermissions")}
+              </h2>
+              <p className="mt-1 text-sm text-gray-400">
+                {t("owner.details.featurePermissionsDescription")}
+              </p>
+            </div>
+            {permissionsLoading || permissionSaving === "all_features" ? (
+              <Loader2 className="animate-spin text-[#adc6ff]" size={18} />
+            ) : permissions && (
+              <label className="inline-flex items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={permissions.all_features}
+                  disabled={permissionSaving !== null}
+                  onChange={(event) =>
+                    void updateAllFeatures(event.target.checked)
+                  }
+                  className="h-4 w-4 accent-[#adc6ff]"
+                />
+                {t("owner.details.allFeatures")}
+              </label>
+            )}
+          </div>
+          {permissionsLoading ? (
+            <p className="mt-5 text-sm text-gray-400" role="status">
+              {t("owner.details.loadingPermissions")}
+            </p>
+          ) : permissions ? (
+            <>
+              {permissions.all_features && (
+                <p className="mt-4 rounded-xl border border-[#adc6ff]/20 bg-[#adc6ff]/5 p-3 text-sm text-[#d3e0ff]">
+                  {t("owner.details.allFeaturesEnabled")}
+                </p>
+              )}
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {featureOptions.map((feature) => {
+                  const featureAvailable =
+                    permissions.available_feature_keys?.includes(
+                      feature.feature_key,
+                    ) ?? true;
+                  const enabled =
+                    featureAvailable &&
+                    (permissions.all_features ||
+                      permissions.feature_keys.includes(feature.feature_key));
+                  return (
+                    <label
+                      key={feature.feature_key}
+                      className={`flex items-center gap-3 rounded-xl border border-white/10 px-4 py-3 text-sm ${
+                        featureAvailable ? "" : "opacity-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        disabled={
+                          !featureAvailable ||
+                          permissions.all_features ||
+                          permissionSaving !== null
+                        }
+                        onChange={() =>
+                          void updateFeaturePermission(feature.feature_key)
+                        }
+                        className="h-4 w-4 accent-[#adc6ff]"
+                      />
+                      {t(
+                        `owner.features.${feature.feature_key}`,
+                        { defaultValue: feature.label },
+                      )}
+                      {!featureAvailable && (
+                        <span className="ml-auto text-xs text-gray-400">
+                          {t("owner.details.featureNotIncluded")}
+                        </span>
+                      )}
+                      {permissionSaving === feature.feature_key && (
+                        <Loader2
+                          className="ml-auto animate-spin text-[#adc6ff]"
+                          size={16}
+                          aria-label={t("owner.details.savingPermissions")}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <p className="mt-5 text-sm text-gray-400" role="status">
+              {t("owner.errors.permissionsUnavailable")}
+            </p>
+          )}
+        </section>
+      )}
+      {customer.workflow_status === "PLATFORM_CUSTOMER" && (
+        <CustomerSubscriptionsPanel customerProfileId={customerProfileId} />
+      )}
     </section>
   );
 };

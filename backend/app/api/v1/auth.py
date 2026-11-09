@@ -1,6 +1,8 @@
 import logging
 import os
 import secrets
+import hashlib
+import uuid
 from collections import defaultdict, deque
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -8,10 +10,19 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from ...database.session import get_db
-from ...models.models import CustomerProfile, User, Role
+from ...models.runtime_models import models_for_session
 from ...schemas.schemas import UserRegister, UserLogin
+from ...schemas.schemas import (
+    LocalDesktopExchangeRequest,
+    LocalDesktopExchangeResponse,
+)
 from ...core.security import hash_password, verify_password, create_access_token
-from ...core.auth_middleware import get_authenticated_user, user_access_metadata
+from ...core.auth_middleware import (
+    VerifiedCentralIdentity,
+    get_authenticated_user,
+    resolve_local_identity_projection,
+    user_access_metadata,
+)
 from ...core.tenant import customer_profile_for_user
 from ...core.customer_features import enabled_customer_features
 from ...utils.device_info import parse_user_agent
@@ -20,11 +31,15 @@ from ...repositories.token_repository import TokenRepository
 from ...repositories.activity_repository import ActivityRepository
 from datetime import datetime, timedelta, timezone
 from ...core.emailer import send_verification_email
-from ...models.models import EmailVerificationToken, RefreshToken
+from ...services.desktop_local import (
+    LocalDesktopExchangeError,
+    exchange_ticket as exchange_local_ticket,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+local_router = APIRouter(prefix="/auth", tags=["Local authentication"])
 
 AUTH_RATE_LIMIT_WINDOW_SECONDS = 900
 AUTH_RATE_LIMIT_MAX_ATTEMPTS = 8
@@ -38,12 +53,166 @@ def should_require_email_verification() -> bool:
     return value in {"1", "true", "yes", "on"}
 
 
-def is_grandfathered_platform_customer(profile: CustomerProfile | None) -> bool:
+def is_grandfathered_platform_customer(profile: object | None) -> bool:
     return bool(
         profile
         and profile.workflow_status == "PLATFORM_CUSTOMER"
         and profile.account_status == "ACTIVE"
     )
+
+
+@local_router.post(
+    "/desktop/exchange",
+    response_model=LocalDesktopExchangeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_local_desktop_session(
+    payload: LocalDesktopExchangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    if db.info.get("aeroguard_runtime_profile") != "local":
+        raise HTTPException(status_code=404, detail="Local runtime required")
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(status_code=403, detail="Loopback access required")
+    try:
+        claims = exchange_local_ticket(payload.ticket, payload.proof)
+    except LocalDesktopExchangeError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "CENTRAL_IDENTITY_EXCHANGE_FAILED", "message": str(exc)},
+        ) from exc
+
+    models = models_for_session(db)
+    try:
+        central_user_id = uuid.UUID(claims["sub"])
+        profile_id = uuid.UUID(claims["customer_profile_id"])
+        assertion_id = uuid.UUID(claims["jti"])
+        role = claims["role"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=401, detail="Central identity assertion is invalid") from exc
+    profile = (
+        db.query(models.LocalCustomerProfile)
+        .filter(models.LocalCustomerProfile.customer_profile_id == profile_id)
+        .with_for_update()
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if profile is None:
+        profile = models.LocalCustomerProfile(
+            customer_profile_id=profile_id,
+            workflow_status="PLATFORM_CUSTOMER",
+            account_status="ACTIVE",
+        )
+        db.add(profile)
+        db.flush()
+    else:
+        profile.workflow_status = "PLATFORM_CUSTOMER"
+        profile.account_status = "ACTIVE"
+
+    user = (
+        db.query(models.LocalIdentityUser)
+        .filter(models.LocalIdentityUser.user_id == central_user_id)
+        .with_for_update()
+        .first()
+    )
+    if user is None:
+        user = models.LocalIdentityUser(
+            user_id=central_user_id,
+            customer_profile_id=profile_id,
+            local_role=role,
+            account_status="ACTIVE",
+            is_verified=True,
+        )
+        db.add(user)
+    else:
+        if (
+            user.customer_profile_id is not None
+            and user.customer_profile_id != profile_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "LOCAL_IDENTITY_TENANT_MISMATCH"},
+            )
+        user.customer_profile_id = profile_id
+        user.local_role = role
+        user.account_status = "ACTIVE"
+        user.is_verified = True
+        user.updated_at = now
+    db.flush()
+
+    verified_identity = VerifiedCentralIdentity(
+        user_id=central_user_id,
+        customer_profile_id=profile_id,
+        local_role=role,
+        verified_at=datetime.fromtimestamp(claims["iat"], timezone.utc),
+    )
+    resolved_identity = resolve_local_identity_projection(db, verified_identity)
+    existing_session = (
+        db.query(models.LocalSession)
+        .filter(models.LocalSession.id == assertion_id)
+        .first()
+    )
+    if existing_session is not None:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "LOCAL_ASSERTION_REPLAYED"},
+        )
+    local_token = create_refresh_token_string(48)
+    db.add(
+        models.LocalSession(
+            id=assertion_id,
+            user_id=central_user_id,
+            token=hashlib.sha256(local_token.encode("utf-8")).hexdigest(),
+            expires_at=now + timedelta(minutes=10),
+            revoked=False,
+            user_agent="AeroGuard Desktop Local session",
+            operating_system="Windows",
+            browser="AeroGuard Desktop",
+            device_category="desktop",
+            device_type="AeroGuard Desktop",
+            device_model="AeroGuard Desktop",
+            central_device_id=claims["device_id"],
+            device_thumbprint=claims["device_thumbprint"],
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "LOCAL_ASSERTION_REPLAYED"},
+        ) from exc
+    return LocalDesktopExchangeResponse(
+        access_token=local_token,
+        token_type="bearer",
+        user={
+            "user_id": resolved_identity["user_id"],
+            "role": resolved_identity["role"],
+            "customer_profile_id": resolved_identity["customer_profile_id"],
+            "is_verified": True,
+            "workflow_status": "PLATFORM_CUSTOMER",
+            "account_status": "ACTIVE",
+            "is_owner": False,
+        },
+    )
+
+
+@local_router.post("/logout")
+def local_logout(
+    identity: dict = Depends(get_authenticated_user),
+    db: Session = Depends(get_db),
+):
+    if db.info.get("aeroguard_runtime_profile") != "local":
+        raise HTTPException(status_code=404, detail="Local runtime required")
+    session_record = identity.get("_local_session")
+    if session_record is not None:
+        session_record.revoked = True
+        db.commit()
+    return {"status": "logged_out"}
 
 
 def _get_client_id(request: Optional[Request]) -> str:
@@ -80,7 +249,8 @@ def _generate_verification_code(length: int = 6) -> str:
     return "".join(str(secrets.randbelow(10)) for _ in range(length))
 
 
-def _create_verification_token(db: Session, user: User) -> tuple[str, EmailVerificationToken]:
+def _create_verification_token(db: Session, user) -> tuple[str, object]:
+    EmailVerificationToken = models_for_session(db).EmailVerificationToken
     token_str = create_refresh_token_string(32)
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=int(os.getenv("EMAIL_VERIFICATION_EXPIRE_MINUTES", "15")))
     ev = EmailVerificationToken(user_id=user.user_id, token=token_str, expires_at=expires_at)
@@ -91,6 +261,8 @@ def _create_verification_token(db: Session, user: User) -> tuple[str, EmailVerif
 # 1. مسار تسجيل حساب جديد (Section 1)
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: UserRegister, db: Session = Depends(get_db), request: Request = None):
+    models = models_for_session(db)
+    User, Role, CustomerProfile = models.User, models.Role, models.CustomerProfile
     client_id = _get_client_id(request)
     _check_rate_limit(f"register:{client_id}", AUTH_REGISTER_LIMIT_WINDOW_SECONDS, AUTH_REGISTER_LIMIT_MAX_ATTEMPTS)
 
@@ -185,6 +357,8 @@ def register(payload: UserRegister, db: Session = Depends(get_db), request: Requ
 # 2. مسار تسجيل الدخول (Section 1)
 @router.post("/login")
 def login(payload: UserLogin, db: Session = Depends(get_db), request: Request = None):
+    models = models_for_session(db)
+    User, RefreshToken = models.User, models.RefreshToken
     client_id = _get_client_id(request)
     username_key = (payload.username or "").strip().lower()
     _check_rate_limit(f"login:{client_id}", AUTH_RATE_LIMIT_WINDOW_SECONDS, AUTH_RATE_LIMIT_MAX_ATTEMPTS)
@@ -256,10 +430,12 @@ def login(payload: UserLogin, db: Session = Depends(get_db), request: Request = 
 
 
 @router.get("/me")
+@local_router.get("/me")
 async def get_my_authentication_state(
     current_user: dict = Depends(get_authenticated_user),
     db: Session = Depends(get_db),
 ):
+    models_for_session(db)
     identity = {key: value for key, value in current_user.items() if key != "_user"}
     identity["enabled_features"] = enabled_customer_features(
         db, str(current_user["user_id"]), current_user.get("role")
@@ -269,6 +445,8 @@ async def get_my_authentication_state(
 
 @router.post("/refresh")
 def refresh_token(payload: dict, db: Session = Depends(get_db)):
+    models = models_for_session(db)
+    User = models.User
     # expects {"refresh_token": "..."}
     token_value = payload.get("refresh_token")
     if not token_value:
@@ -308,6 +486,9 @@ def refresh_token(payload: dict, db: Session = Depends(get_db)):
 
 @router.get("/verify")
 def verify_email(token: str, db: Session = Depends(get_db)):
+    models = models_for_session(db)
+    EmailVerificationToken = models.EmailVerificationToken
+    User, CustomerProfile = models.User, models.CustomerProfile
     ev = (
         db.query(EmailVerificationToken)
         .filter(EmailVerificationToken.token == token)
@@ -365,6 +546,12 @@ def verify_email(token: str, db: Session = Depends(get_db)):
 
 @router.post("/verify-otp")
 def verify_otp(payload: dict, db: Session = Depends(get_db)):
+    models = models_for_session(db)
+    User, EmailVerificationToken, CustomerProfile = (
+        models.User,
+        models.EmailVerificationToken,
+        models.CustomerProfile,
+    )
     email = (payload.get("email") or "").strip().lower()
     code = (payload.get("code") or "").strip()
     if not email or not code:
@@ -416,6 +603,8 @@ def verify_otp(payload: dict, db: Session = Depends(get_db)):
 
 @router.post("/resend-verification")
 def resend_verification(payload: dict, db: Session = Depends(get_db)):
+    models = models_for_session(db)
+    User, EmailVerificationToken = models.User, models.EmailVerificationToken
     email = payload.get("email")
     if not email:
         raise HTTPException(status_code=400, detail="email required")
@@ -456,6 +645,7 @@ def resend_verification(payload: dict, db: Session = Depends(get_db)):
 
 @router.post("/logout")
 def logout(payload: dict, db: Session = Depends(get_db)):
+    models_for_session(db)
     # expects {"refresh_token": "..."}
     token_value = payload.get("refresh_token")
     if not token_value:
@@ -463,3 +653,12 @@ def logout(payload: dict, db: Session = Depends(get_db)):
     token_repo = TokenRepository(db)
     token_repo.revoke_refresh_token(token_value)
     return {"status": "logged_out"}
+
+
+@local_router.post("/login")
+@local_router.post("/refresh")
+def local_activation_unavailable():
+    raise HTTPException(
+        status_code=503,
+        detail="Local activation is unavailable until Central identity verification is configured",
+    )

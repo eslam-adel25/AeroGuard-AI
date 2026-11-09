@@ -1,0 +1,190 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {
+  CONTACT_EXTERNAL_URLS,
+  getPortalOrigin,
+  getPortalUrl,
+  installExternalNavigationHandlers,
+  isAllowedExternalUrl,
+  isAllowedPortalUrl,
+} = require("./portal-config.cjs");
+
+const config = {
+  portalOrigin: "https://portal.example.test",
+  allowedPortalOrigins: ["https://portal.example.test"],
+};
+
+test("release portal URLs use the configured origin and exact route", () => {
+  assert.equal(
+    getPortalUrl("register", { config }),
+    "https://portal.example.test/register"
+  );
+  assert.equal(
+    isAllowedPortalUrl("https://portal.example.test/register", { config }),
+    true
+  );
+});
+
+test("portal URL validation rejects unlisted origins, routes, and URL data", () => {
+  for (const url of [
+    "https://other.example.test/register",
+    "https://portal.example.test/register/extra",
+    "https://portal.example.test/register?next=https://other.example.test",
+    "http://portal.example.test/register",
+  ]) {
+    assert.equal(isAllowedPortalUrl(url, { config }), false, url);
+  }
+  assert.throws(() => getPortalUrl("https://other.example.test", { config }));
+});
+
+test("release configuration rejects origins outside its exact allowlist", () => {
+  assert.throws(
+    () =>
+      getPortalOrigin({
+        config: {
+          portalOrigin: "https://unapproved.example.test",
+          allowedPortalOrigins: ["https://portal.example.test"],
+        },
+      }),
+    /allowlist/
+  );
+  assert.throws(
+    () =>
+      getPortalOrigin({
+        config: {
+          portalOrigin: "http://portal.example.test",
+          allowedPortalOrigins: ["http://portal.example.test"],
+        },
+      }),
+    /HTTPS/
+  );
+});
+
+test("development portal override is explicit and ignored by packaged builds", () => {
+  assert.equal(
+    getPortalOrigin({
+      env: { AEROGUARD_DEV_PORTAL_ORIGIN: "https://dev.example.test" },
+      isPackaged: false,
+      config,
+    }),
+    "https://dev.example.test"
+  );
+  assert.equal(
+    getPortalOrigin({
+      env: { AEROGUARD_DEV_PORTAL_ORIGIN: "https://dev.example.test" },
+      isPackaged: true,
+      config,
+    }),
+    "https://portal.example.test"
+  );
+  assert.throws(
+    () =>
+      getPortalOrigin({
+        env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://dev.example.test" },
+        isPackaged: false,
+        config,
+      }),
+    /HTTPS/
+  );
+});
+
+test("only the exact existing Contact social URLs are approved", () => {
+  for (const url of CONTACT_EXTERNAL_URLS) {
+    assert.equal(isAllowedExternalUrl(url, { config }), true, url);
+  }
+  for (const url of [
+    "https://github.com/other-user",
+    "https://www.linkedin.com/company/other-company",
+    "https://www.facebook.com/other-page",
+    "https://evil.example.test/",
+    "http://github.com/eslam-adel25",
+    "javascript:alert(1)",
+    "https://github.com/eslam-adel25?redirect=https://evil.example.test",
+    "https://user@github.com/eslam-adel25",
+    "not a URL",
+  ]) {
+    assert.equal(isAllowedExternalUrl(url, { config }), false, url);
+  }
+  assert.equal(
+    isAllowedExternalUrl("https://portal.example.test/register", { config }),
+    true
+  );
+  assert.equal(
+    isAllowedExternalUrl("https://portal.example.test/unknown", { config }),
+    false
+  );
+});
+
+test("Electron navigation handlers externalize only approved links and retain internal popups", async () => {
+  let windowOpenHandler;
+  let willNavigateHandler;
+  const externalUrls = [];
+  const webContents = {
+    setWindowOpenHandler(handler) {
+      windowOpenHandler = handler;
+    },
+    on(eventName, handler) {
+      assert.equal(eventName, "will-navigate");
+      willNavigateHandler = handler;
+    },
+  };
+  const shell = {
+    openExternal(url) {
+      externalUrls.push(url);
+      return Promise.resolve();
+    },
+  };
+  installExternalNavigationHandlers(webContents, {
+    shell,
+    portalOptions: { config },
+    getInternalOrigin: () => "http://127.0.0.1:5173",
+  });
+
+  assert.deepEqual(
+    windowOpenHandler({ url: "http://127.0.0.1:5173/uploads/capture.jpg" }),
+    { action: "allow" }
+  );
+  assert.deepEqual(
+    windowOpenHandler({ url: "blob:http://127.0.0.1:5173/capture" }),
+    { action: "allow" }
+  );
+  assert.deepEqual(
+    windowOpenHandler({ url: CONTACT_EXTERNAL_URLS[0] }),
+    { action: "deny" }
+  );
+  assert.deepEqual(
+    windowOpenHandler({ url: "https://evil.example.test/" }),
+    { action: "deny" }
+  );
+  assert.deepEqual(
+    windowOpenHandler({ url: "https://portal.example.test/register" }),
+    { action: "deny" }
+  );
+  await Promise.resolve();
+  assert.deepEqual(externalUrls, [
+    CONTACT_EXTERNAL_URLS[0],
+    "https://portal.example.test/register",
+  ]);
+
+  let prevented = false;
+  willNavigateHandler(
+    { preventDefault: () => { prevented = true; } },
+    "http://127.0.0.1:5173/portal"
+  );
+  assert.equal(prevented, false);
+
+  prevented = false;
+  willNavigateHandler(
+    { preventDefault: () => { prevented = true; } },
+    CONTACT_EXTERNAL_URLS[1]
+  );
+  assert.equal(prevented, true);
+  await Promise.resolve();
+  assert.deepEqual(externalUrls, [
+    CONTACT_EXTERNAL_URLS[0],
+    "https://portal.example.test/register",
+    CONTACT_EXTERNAL_URLS[1],
+  ]);
+});

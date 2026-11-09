@@ -6,12 +6,7 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..database.session import get_db
-from ..models.models import (
-    Camera,
-    CustomerFeaturePermission,
-    CustomerProfile,
-    User,
-)
+from ..models.runtime_models import models_for_session
 from ..schemas.schemas import OwnerFeatureOption
 from .auth_middleware import get_resource_user
 from .tenant import customer_profile_for_user, tenant_camera_ids
@@ -32,11 +27,12 @@ def has_customer_feature(db: Session, user_id: str, role: str | None, key: str) 
         raise ValueError(f"Unknown customer feature: {key}")
     if role == "Owner":
         return True
-    user = (
-        db.query(User)
-        .filter(User.user_id == user_id)
-        .first()
-    )
+    models = models_for_session(db)
+    user = db.query(models.User).filter(models.User.user_id == user_id).first()
+    if user is not None and hasattr(user, "local_role") and (
+        user.account_status != "ACTIVE" or not user.is_verified
+    ):
+        return False
     profile = customer_profile_for_user(user) if user is not None else None
     if profile is None:
         return False
@@ -45,15 +41,34 @@ def has_customer_feature(db: Session, user_id: str, role: str | None, key: str) 
         or profile.workflow_status != "PLATFORM_CUSTOMER"
     ):
         return False
-    if profile.all_features:
+    if db.info.get("aeroguard_runtime_profile") == "central":
+        from ..services.license_authority import central_feature_keys
+
+        licensed_features = central_feature_keys(db, profile.customer_profile_id)
+        if licensed_features is not None:
+            return key in licensed_features
+    if getattr(profile, "all_features", False):
         return True
 
+    if db.info.get("aeroguard_runtime_profile") == "local":
+        entitlement = (
+            db.query(models.LocalFeatureEntitlement)
+            .filter(
+                models.LocalFeatureEntitlement.customer_profile_id
+                == profile.customer_profile_id,
+                models.LocalFeatureEntitlement.feature_key == key,
+                models.LocalFeatureEntitlement.is_allowed.is_(True),
+            )
+            .first()
+        )
+        return entitlement is not None
+
     permission = (
-        db.query(CustomerFeaturePermission)
+        db.query(models.CustomerFeaturePermission)
         .filter(
-            CustomerFeaturePermission.customer_profile_id
+            models.CustomerFeaturePermission.customer_profile_id
             == profile.customer_profile_id,
-            CustomerFeaturePermission.feature_key == key,
+            models.CustomerFeaturePermission.feature_key == key,
         )
         .first()
     )
@@ -68,6 +83,11 @@ def require_customer_feature(key: str) -> Callable:
         db: Session = Depends(get_db),
         current_user: dict = Depends(get_resource_user),
     ) -> dict:
+        if db.info.get("aeroguard_runtime_profile") == "local":
+            from ..services.local_entitlement import require_feature
+
+            require_feature(db, current_user, key)
+            return current_user
         if not has_customer_feature(
             db, str(current_user["user_id"]), current_user.get("role"), key
         ):
@@ -90,6 +110,24 @@ def require_any_customer_feature(*keys: str) -> Callable:
     ) -> dict:
         user_id = str(current_user["user_id"])
         role = current_user.get("role")
+        if db.info.get("aeroguard_runtime_profile") == "local":
+            from ..services.local_entitlement import require_operation_allowed, require_feature
+
+            require_operation_allowed(db, current_user)
+            for key in keys:
+                try:
+                    require_feature(db, current_user, key)
+                except HTTPException:
+                    continue
+                return current_user
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "FEATURE_NOT_ENTITLED",
+                    "message": "None of the requested features is included in the active license.",
+                    "feature_keys": list(keys),
+                },
+            )
         if not any(
             has_customer_feature(db, user_id, role, key) for key in keys
         ):
@@ -103,27 +141,37 @@ def require_any_customer_feature(*keys: str) -> Callable:
     return check_features
 
 
-def _check_camera_quota(
-    db: Session, user_id: str, profile: CustomerProfile | None
-) -> None:
+def _check_camera_quota(db: Session, user_id: str, profile) -> None:
     if profile is None:
         raise HTTPException(
             status_code=403,
             detail="Customer membership is not configured",
         )
-    if profile.max_camera_count is None:
+    camera_limit = profile.max_camera_count
+    if db.info.get("aeroguard_runtime_profile") == "central":
+        from ..services.license_authority import central_camera_quota
+
+        licensed_limit = central_camera_quota(
+            db, profile.customer_profile_id
+        )
+        if licensed_limit is not None:
+            camera_limit = licensed_limit
+    if camera_limit is None:
         return
 
+    models = models_for_session(db)
+    if models.Camera is None:
+        return
     camera_count = (
-        db.query(Camera)
+        db.query(models.Camera)
         .filter(
-            Camera.camera_id.in_(
+            models.Camera.camera_id.in_(
                 tenant_camera_ids(db, profile.customer_profile_id)
             )
         )
         .count()
     )
-    if camera_count >= profile.max_camera_count:
+    if camera_count >= camera_limit:
         raise HTTPException(
             status_code=403,
             detail="The customer camera quota has been reached",
@@ -131,13 +179,19 @@ def _check_camera_quota(
 
 
 def check_camera_quota(db: Session, user_id: str) -> None:
-    user = db.query(User).filter(User.user_id == user_id).first()
+    models = models_for_session(db)
+    user = db.query(models.User).filter(models.User.user_id == user_id).first()
+    if user is not None and hasattr(user, "local_role") and (
+        user.account_status != "ACTIVE" or not user.is_verified
+    ):
+        return []
     profile = customer_profile_for_user(user) if user is not None else None
     _check_camera_quota(db, user_id, profile)
 
 
 def enforce_camera_quota(db: Session, user_id: str) -> None:
-    user = db.query(User).filter(User.user_id == user_id).first()
+    models = models_for_session(db)
+    user = db.query(models.User).filter(models.User.user_id == user_id).first()
     profile = customer_profile_for_user(user) if user is not None else None
     if profile is None:
         raise HTTPException(
@@ -145,9 +199,9 @@ def enforce_camera_quota(db: Session, user_id: str) -> None:
             detail="Customer membership is not configured",
         )
     profile = (
-        db.query(CustomerProfile)
+        db.query(models.CustomerProfile)
         .filter(
-            CustomerProfile.customer_profile_id
+            models.CustomerProfile.customer_profile_id
             == profile.customer_profile_id
         )
         .with_for_update()
@@ -157,9 +211,10 @@ def enforce_camera_quota(db: Session, user_id: str) -> None:
 
 
 def enforce_customer_camera_quota(db: Session, customer_profile_id: str) -> None:
+    models = models_for_session(db)
     profile = (
-        db.query(CustomerProfile)
-        .filter(CustomerProfile.customer_profile_id == customer_profile_id)
+        db.query(models.CustomerProfile)
+        .filter(models.CustomerProfile.customer_profile_id == customer_profile_id)
         .with_for_update()
         .first()
     )
@@ -171,24 +226,53 @@ def enforce_customer_camera_quota(db: Session, customer_profile_id: str) -> None
 def enabled_customer_features(db: Session, user_id: str, role: str | None) -> list[str]:
     if role == "Owner":
         return [option.feature_key for option in FEATURE_OPTIONS]
-    user = db.query(User).filter(User.user_id == user_id).first()
+    models = models_for_session(db)
+    user = db.query(models.User).filter(models.User.user_id == user_id).first()
     profile = customer_profile_for_user(user) if user is not None else None
     if profile is None or (
         profile.account_status != "ACTIVE"
         or profile.workflow_status != "PLATFORM_CUSTOMER"
     ):
         return []
-    if profile.all_features:
+    if db.info.get("aeroguard_runtime_profile") == "central":
+        from ..services.license_authority import central_feature_keys
+
+        licensed_features = central_feature_keys(db, profile.customer_profile_id)
+        if licensed_features is not None:
+            return [
+                option.feature_key
+                for option in FEATURE_OPTIONS
+                if option.feature_key in licensed_features
+            ]
+    if getattr(profile, "all_features", False):
         return [option.feature_key for option in FEATURE_OPTIONS]
+
+    if db.info.get("aeroguard_runtime_profile") == "local":
+        allowed = {
+            entitlement.feature_key
+            for entitlement in db.query(models.LocalFeatureEntitlement)
+            .filter(
+                models.LocalFeatureEntitlement.customer_profile_id
+                == profile.customer_profile_id,
+                models.LocalFeatureEntitlement.is_allowed.is_(True),
+                models.LocalFeatureEntitlement.feature_key.in_(FEATURE_KEYS),
+            )
+            .all()
+        }
+        return [
+            option.feature_key
+            for option in FEATURE_OPTIONS
+            if option.feature_key in allowed
+        ]
 
     allowed = {
         permission.feature_key
-        for permission in db.query(CustomerFeaturePermission)
+        for permission in db.query(models.CustomerFeaturePermission)
         .filter(
-            CustomerFeaturePermission.customer_profile_id
+            models.CustomerFeaturePermission.customer_profile_id
             == profile.customer_profile_id,
-            CustomerFeaturePermission.is_allowed.is_(True),
-            CustomerFeaturePermission.feature_key.in_(FEATURE_KEYS),
+            models.CustomerFeaturePermission.is_allowed.is_(True),
+            models.CustomerFeaturePermission.feature_key.in_(FEATURE_KEYS),
         )
         .all()
     }

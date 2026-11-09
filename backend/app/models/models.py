@@ -1,6 +1,6 @@
 import uuid
+
 from sqlalchemy import (
-    CHAR,
     Boolean,
     CheckConstraint,
     Column,
@@ -15,46 +15,13 @@ from sqlalchemy import (
     TIMESTAMP,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import func
-from sqlalchemy.types import TypeDecorator
-from ..database.session import Base
+from .base import Base
+from .types import GUID, UUID
 
 JSONB = JSON
 
-
-class GUID(TypeDecorator):
-    impl = CHAR
-    cache_ok = True
-
-    def __init__(self, as_uuid: bool = False, *args, **kwargs):
-        self.as_uuid = as_uuid
-        super().__init__(*args, **kwargs)
-
-    def load_dialect_impl(self, dialect):
-        if dialect.name == "postgresql":
-            return dialect.type_descriptor(PG_UUID(as_uuid=self.as_uuid))
-        return dialect.type_descriptor(CHAR(36))
-
-    def process_bind_param(self, value, dialect):
-        if value is None:
-            return None
-        if dialect.name == "postgresql":
-            return value
-        if isinstance(value, uuid.UUID):
-            return str(value)
-        return str(uuid.UUID(value))
-
-    def process_result_value(self, value, dialect):
-        if value is None:
-            return None
-        if dialect.name == "postgresql":
-            return value
-        return value if isinstance(value, uuid.UUID) else uuid.UUID(value)
-
-
-UUID = GUID
 
 class Role(Base):
     __tablename__ = "roles"
@@ -115,8 +82,16 @@ class CustomerProfile(Base):
         CheckConstraint(
             "workflow_status IN "
             "('AWAITING_EMAIL_VERIFICATION', 'UNREAD', 'UNDER_REVIEW', "
-            "'PLATFORM_CUSTOMER')",
+            "'PLATFORM_CUSTOMER', 'REJECTED')",
             name="ck_customer_profiles_workflow_status",
+        ),
+        CheckConstraint(
+            "workflow_status != 'REJECTED' OR "
+            "(account_status = 'PENDING' AND "
+            "rejection_message IS NOT NULL AND "
+            "length(trim(rejection_message)) > 0 AND "
+            "rejected_at IS NOT NULL AND rejected_by_user_id IS NOT NULL)",
+            name="ck_customer_profiles_rejection_metadata",
         ),
         CheckConstraint(
             "account_status IN ('PENDING', 'ACTIVE', 'INACTIVE')",
@@ -150,6 +125,16 @@ class CustomerProfile(Base):
     all_features = Column(Boolean, nullable=False, default=False, server_default="false")
     activation_date = Column(TIMESTAMP(timezone=True), nullable=True)
     owner_notes = Column(Text, nullable=True)
+    rejection_message = Column(String(1000), nullable=True)
+    rejected_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    rejected_by_user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.user_id",
+            name="fk_customer_profiles_rejected_by_user",
+        ),
+        nullable=True,
+    )
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), onupdate=func.now(), nullable=True)
 

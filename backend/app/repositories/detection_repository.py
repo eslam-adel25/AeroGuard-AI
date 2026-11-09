@@ -1,11 +1,12 @@
 from sqlalchemy.orm import Session
-from ..models.models import Detection
+from ..models.runtime_models import models_for_session
 
 class DetectionRepository:
     def __init__(self, db: Session):
         self.db = db
+        self.Detection = models_for_session(db).Detection
 
-    def save_detection(self, detection: Detection):
+    def save_detection(self, detection):
         self.db.add(detection)
         self.db.commit()
         self.db.refresh(detection)
@@ -19,6 +20,7 @@ class DetectionRepository:
         limit: int = 100,
         offset: int = 0,
     ):
+        Detection = self.Detection
         q = self.db.query(Detection)
         if camera_id:
             q = q.filter(Detection.camera_id == camera_id)

@@ -1,5 +1,4 @@
 from ..repositories.camera_repository import CameraRepository
-from ..models.models import Camera
 
 class CameraService:
     def __init__(self, camera_repo: CameraRepository):
@@ -7,7 +6,7 @@ class CameraService:
 
     def register_new_camera(self, camera_data):
         # هنا يمكن إضافة فحص للرابط (Ping) قبل الحفظ
-        new_cam = Camera(**camera_data.dict())
+        new_cam = self.camera_repo.Camera(**camera_data.dict())
         return self.camera_repo.add_camera(new_cam)
 
     def list_cameras(self):

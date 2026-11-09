@@ -5,7 +5,7 @@ from ...schemas.schemas import SettingsUpdate, SettingsResponse
 from ...core.auth_middleware import get_resource_user, require_tenant_isolation
 from ...core.customer_features import require_customer_feature
 from ...repositories.settings_repository import SettingsRepository
-from ...models.models import SystemSettings
+from ...models.runtime_models import models_for_session
 
 router = APIRouter(
     prefix="/settings",
@@ -39,6 +39,7 @@ def get_current_settings(db: Session = Depends(get_db), current_user: dict = Dep
 @router.put("/", response_model=SettingsResponse)
 def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
     """Update user settings and reload AI processor"""
+    SystemSettings = models_for_session(db).SystemSettings
     repo = SettingsRepository(db)
     owner_id = current_user.get("user_id")
     settings_data = payload.dict(exclude_none=True)
@@ -60,6 +61,7 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db), curr
 @router.post("/reset", response_model=SettingsResponse)
 def reset_settings(db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
     """Reset settings to defaults"""
+    SystemSettings = models_for_session(db).SystemSettings
     repo = SettingsRepository(db)
     owner_id = current_user.get("user_id")
     settings = repo.reset_to_defaults(owner_id)

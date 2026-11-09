@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 import logging
 import shutil
@@ -19,14 +21,8 @@ from ...ai.capture import (
     open_live_capture,
     resolve_camera_source,
 )
-from ...models.models import (
-    Camera,
-    CustomerProfile,
-    RestrictedZone,
-    AIEvent,
-    Detection,
-    Tracking,
-)
+from ...models.runtime_models import models_for_session
+from ...core.runtime_paths import get_upload_subdirectory
 from ...schemas.schemas import (
     CameraResponse,
     TripwireOccupancyConfirmation,
@@ -54,6 +50,11 @@ from ...services.go2rtc import (
     go2rtc_service,
     resolve_live_pipeline_url,
 )
+from ...services.local_entitlement import (
+    camera_is_quota_eligible,
+    require_feature,
+)
+from ...services.rtsp_security import RTSPValidationError, validate_rtsp_url
 from ...ai.processor import ai_engine 
 from ...websocket.manager import manager
 
@@ -70,6 +71,7 @@ router = APIRouter(
 
 
 def _get_camera_for_user(db: Session, camera_id: str, current_user: dict):
+    Camera = models_for_session(db).Camera
     tenant_id = current_user.get("customer_profile_id")
     if not tenant_id:
         raise HTTPException(status_code=403, detail="Customer membership is not configured")
@@ -90,10 +92,7 @@ def _get_camera_for_user(db: Session, camera_id: str, current_user: dict):
         raise HTTPException(status_code=404, detail="Camera not found")
     return cam
 
-# المجلد الجذري لوحدة backend
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-UPLOAD_DIR = Path(BASE_DIR) / "uploads" / "videos"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR = get_upload_subdirectory("videos")
 ALLOWED_VIDEO_EXTENSIONS = {"mp4", "mov", "avi", "mkv", "webm"}
 MAX_VIDEO_SIZE = 200 * 1024 * 1024
 LIVE_PROBE_TIMEOUT_SECONDS = RTSP_TIMEOUT_SECONDS
@@ -101,11 +100,10 @@ RTSP_CAMERA_TYPES = {"LIVE", "NVR"}
 
 
 def _validate_live_rtsp_url(stream_url: str) -> str:
-    value = (stream_url or "").strip()
-    parsed = urlparse(value)
-    if parsed.scheme not in {"rtsp", "rtsps"} or not parsed.netloc:
-        raise HTTPException(status_code=400, detail="A valid RTSP URL is required")
-    return value
+    try:
+        return validate_rtsp_url(stream_url, resolve=False)
+    except RTSPValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _redact_stream_url_credentials(stream_url: str) -> str:
@@ -138,9 +136,22 @@ def _redact_stream_url_credentials(stream_url: str) -> str:
     )
 
 
-def _camera_response(camera: Camera) -> CameraResponse:
+def _camera_response(camera: Camera, db: Session | None = None) -> CameraResponse:
     response = CameraResponse.from_orm(camera)
     response.stream_url = _redact_stream_url_credentials(response.stream_url)
+    if (
+        db is not None
+        and getattr(db, "info", {}).get("aeroguard_runtime_profile") == "local"
+        and camera.customer_profile_id is not None
+    ):
+        response.quota_eligible = camera_is_quota_eligible(
+            db,
+            str(camera.customer_profile_id),
+            str(camera.camera_id),
+        )
+        response.quota_status = (
+            "LICENSED" if response.quota_eligible else "QUOTA_BLOCKED"
+        )
     return response
 
 
@@ -265,6 +276,8 @@ async def add_camera(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_resource_user)
 ):
+    models = models_for_session(db)
+    Camera, CustomerProfile = models.Camera, models.CustomerProfile
     is_platform_owner = current_user.get("role") == "Owner"
     if is_platform_owner:
         if not customer_profile_id:
@@ -284,7 +297,8 @@ async def add_camera(
         enforce_customer_camera_quota(db, customer_profile_id)
     else:
         customer_profile_id = current_user.get("customer_profile_id")
-        check_camera_quota(db, str(current_user.get("user_id")))
+        if getattr(db, "info", {}).get("aeroguard_runtime_profile") != "local":
+            check_camera_quota(db, str(current_user.get("user_id")))
     camera_type = camera_type.strip().upper()
     final_url = stream_url
     if camera_type in RTSP_CAMERA_TYPES:
@@ -358,7 +372,7 @@ async def add_camera(
                 status_code=503,
                 detail="Camera was not saved because its go2rtc stream could not be registered",
             ) from exc
-    return _camera_response(created)
+    return _camera_response(created, db)
 
 # 2. إدارة المناطق المحظورة (Restricted Zones) لكل كاميرا
 def _extract_zone_metadata(raw_polygon):
@@ -395,6 +409,7 @@ def _build_zone_response(zone: RestrictedZone):
 
 @router.post("/{camera_id}/zones", response_model=ZoneResponse)
 def add_restricted_zone(camera_id: str, zone: ZoneCreate, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
+    RestrictedZone = models_for_session(db).RestrictedZone
     cam = _get_camera_for_user(db, camera_id, current_user)
     zone_name = zone.zone_name.strip()
     if not zone_name:
@@ -437,6 +452,7 @@ def add_restricted_zone(camera_id: str, zone: ZoneCreate, db: Session = Depends(
 
 @router.get("/{camera_id}/zones", response_model=list[ZoneResponse])
 def list_restricted_zones(camera_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
+    RestrictedZone = models_for_session(db).RestrictedZone
     _get_camera_for_user(db, camera_id, current_user)
     zones = (
         db.query(RestrictedZone)
@@ -456,6 +472,7 @@ def list_restricted_zones(camera_id: str, db: Session = Depends(get_db), current
 
 @router.delete("/{camera_id}/zones/{zone_id}")
 async def delete_restricted_zone(camera_id: str, zone_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
+    RestrictedZone = models_for_session(db).RestrictedZone
     cam = _get_camera_for_user(db, camera_id, current_user)
     zone = db.query(RestrictedZone).filter(
         RestrictedZone.zone_id == zone_id,
@@ -501,6 +518,7 @@ def confirm_tripwire_occupancy(
     db: Session = Depends(get_db),
     current_user: dict = Depends(get_resource_user),
 ):
+    RestrictedZone = models_for_session(db).RestrictedZone
     _get_camera_for_user(db, camera_id, current_user)
     zone = db.query(RestrictedZone).filter(
         RestrictedZone.zone_id == zone_id,
@@ -532,6 +550,20 @@ def confirm_tripwire_occupancy(
 @router.post("/{camera_id}/start")
 async def start_analysis(camera_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
     cam = _get_camera_for_user(db, camera_id, current_user)
+    if getattr(db, "info", {}).get("aeroguard_runtime_profile") == "local":
+        require_feature(db, current_user, "cameras")
+        if not camera_is_quota_eligible(
+            db,
+            str(cam.customer_profile_id),
+            str(cam.camera_id),
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "CAMERA_QUOTA_EXCEEDED",
+                    "message": "This camera is outside the active camera quota.",
+                },
+            )
     camera_type = (cam.camera_type or "").strip().upper()
     if ai_engine is None:
         raise HTTPException(status_code=503, detail="AI engine is currently unavailable")
@@ -625,6 +657,18 @@ async def start_analysis(camera_id: str, background_tasks: BackgroundTasks, db: 
     return {"status": "started", "camera_id": str(cam.camera_id)}
 
 
+@router.get("/{camera_id}/media-access", status_code=204)
+def authorize_camera_media(
+    camera_id: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_resource_user),
+):
+    _get_camera_for_user(db, camera_id, current_user)
+    if getattr(db, "info", {}).get("aeroguard_runtime_profile") == "local":
+        require_feature(db, current_user, "cameras")
+    return None
+
+
 @router.post("/{camera_id}/stop")
 async def stop_analysis(camera_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
     cam = _get_camera_for_user(db, camera_id, current_user)
@@ -662,13 +706,20 @@ def get_cameras(db: Session = Depends(get_db), current_user: dict = Depends(get_
         customer_profile_id=current_user.get("customer_profile_id"),
         platform_wide=current_user.get("role") == "Owner",
     )
-    responses = [_camera_response(camera) for camera in cameras]
+    responses = [_camera_response(camera, db) for camera in cameras]
     apply_camera_runtime_statuses(responses, ai_engine)
     return responses
 
 # 5. حذف كاميرا
 @router.delete("/{camera_id}")
 def delete_camera(camera_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user)):
+    models = models_for_session(db)
+    AIEvent, Detection, Tracking, RestrictedZone = (
+        models.AIEvent,
+        models.Detection,
+        models.Tracking,
+        models.RestrictedZone,
+    )
     cam = _get_camera_for_user(db, camera_id, current_user)
     camera_type = (cam.camera_type or "").strip().upper()
 

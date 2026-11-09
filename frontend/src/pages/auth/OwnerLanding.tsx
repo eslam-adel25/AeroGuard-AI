@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareWarning,
   Shield,
   UsersRound,
   X,
@@ -21,6 +22,7 @@ interface OwnerLandingProps {
 const navigation = [
   { to: "/owner/requests/unread", label: "owner.navigation.unread", icon: LayoutDashboard },
   { to: "/owner/requests/under-review", label: "owner.navigation.underReview", icon: ClipboardList },
+  { to: "/owner/requests/rejected", label: "owner.navigation.rejected", icon: MessageSquareWarning },
   { to: "/owner/customers", label: "owner.navigation.customers", icon: UsersRound },
 ];
 

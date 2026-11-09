@@ -766,6 +766,10 @@ Frontend settings are loaded by Vite during development and asset compilation.
 | `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Target URL used by the Vite dev server to proxy `/api`, `/ws`, and `/uploads`. |
 | `VITE_GO2RTC_BASE_URL` | `/go2rtc` | Same-origin base path for the go2rtc browser API; Vite proxies it to the local go2rtc service. |
 
+#### Windows Desktop Central connection
+
+`AEROGUARD_CENTRAL_ORIGIN` is a runtime setting for the Windows Desktop and its Local backend. Set it to the trusted Central HTTPS origin when Central's API issuer is different from the portal origin in `frontend/portal-config.json`. The origin must match the issuer used by Central OAuth and signed Local identity assertions. This is public configuration only; never put credentials, access tokens, or signing keys in it. The Electron app opens the approved portal authorization page in the system browser and keeps all tokens in its protected Main-process store.
+
 #### Example `frontend/.env.local`
 
 ```dotenv

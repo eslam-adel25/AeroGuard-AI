@@ -3,6 +3,7 @@ import threading
 from urllib.parse import urlsplit
 
 import cv2
+from ..services.rtsp_security import RTSPValidationError, validate_rtsp_url
 
 
 LIVE_SOURCE_SCHEMES = {"http", "https", "rtmp", "rtsp", "rtsps"}
@@ -28,10 +29,10 @@ def resolve_camera_source(camera_type: str, stream_url: str | None) -> tuple[str
     scheme = urlsplit(source).scheme.lower()
 
     if source_type in {"LIVE", "NVR"}:
-        if scheme not in {"rtsp", "rtsps"} or not urlsplit(source).netloc:
-            raise CameraSourceError(
-                f"{source_type} cameras require a valid RTSP source"
-            )
+        try:
+            source = validate_rtsp_url(source, resolve=False)
+        except RTSPValidationError as exc:
+            raise CameraSourceError(str(exc)) from exc
         return "rtsp", source
 
     if source_type == "USB":

@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_
 from datetime import date, datetime, timedelta
-from ..models.models import Detection, Camera
+from ..models.runtime_models import models_for_session
 from ..core.tenant import (
     PLATFORM_TENANT_SCOPE,
     tenant_camera_ids,
@@ -74,6 +74,8 @@ class ReportService:
         confidence_max: float | None = None,
     ):
         """منطق استخراج الإحصائيات من قاعدة البيانات (Section 4)."""
+        models = models_for_session(db)
+        Detection, Camera = models.Detection, models.Camera
         filters = [
             func.date(Detection.detected_at) >= start_date,
             func.date(Detection.detected_at) <= end_date,
@@ -494,6 +496,21 @@ class ReportService:
         is_admin: bool = False,
         customer_profile_id: str | None = None,
     ):
+        if getattr(db, "info", {}).get("aeroguard_runtime_profile") == "local":
+            models = models_for_session(db)
+            user = (
+                db.query(models.User)
+                .filter(models.User.user_id == generated_by)
+                .first()
+            )
+            identity = {
+                "user_id": str(generated_by),
+                "role": getattr(user, "local_role", None),
+                "customer_profile_id": customer_profile_id,
+            }
+            from .local_entitlement import require_feature
+
+            require_feature(db, identity, "analytics")
         # reuse get_report_stats to produce payload
         payload = ReportService.get_report_stats(
             db,

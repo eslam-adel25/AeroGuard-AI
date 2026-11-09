@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 
 from ...database.session import get_db
-from ...models.models import CustomerProfile, User, Role
+from ...models.runtime_models import models_for_session
 from ...schemas.schemas import (
     UserResponse,
     UserCreate,
@@ -22,12 +22,11 @@ from ...core.auth_middleware import (
     role_required,
 )
 from ...core.tenant import tenant_member_user_ids
+from ...core.runtime_paths import get_upload_subdirectory
 from ...core.security import hash_password, verify_password
 from ...repositories.activity_repository import ActivityRepository
 from ...repositories.token_repository import TokenRepository
 from ...core.emailer import send_verification_email
-from .uploads import resolve_upload_file
-from ...models.models import EmailVerificationToken, RefreshToken
 from datetime import datetime, timedelta
 from ...core.security import create_refresh_token_string
 from ...core.customer_features import (
@@ -36,10 +35,7 @@ from ...core.customer_features import (
 
 router = APIRouter(prefix="/users", tags=["Users & Profile"])
 
-# المجلد الخاص بصور الملف الشخصي
-BASE_DIR = Path(__file__).resolve().parents[3]
-UPLOAD_DIR = BASE_DIR / "uploads" / "avatars"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR = get_upload_subdirectory("avatars")
 ALLOWED_AVATAR_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 MAX_AVATAR_SIZE = 5 * 1024 * 1024
 
@@ -68,6 +64,7 @@ async def get_my_profile(
     current_user: dict = Depends(require_profile_access),
 ):
     """جلب بيانات الموظف المسجل حالياً (صاحب التوكن)"""
+    User = models_for_session(db).User
     user = db.query(User).options(joinedload(User.role)).filter(User.user_id == current_user['user_id']).first()
     if not user:
         raise HTTPException(status_code=404, detail="User profile not found")
@@ -79,6 +76,7 @@ def get_my_avatar(
     db: Session = Depends(get_db),
     identity: dict = Depends(get_self_service_user),
 ):
+    User = models_for_session(db).User
     user = db.query(User).filter(User.user_id == identity["user_id"]).first()
     if identity.get("role") != "Owner" and not has_customer_feature(
         db, identity["user_id"], identity.get("role"), "profile"
@@ -95,6 +93,8 @@ def get_my_avatar(
     filename = user.profile_picture.removeprefix(prefix)
     if not filename or Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="Avatar not found")
+    from .uploads import resolve_upload_file
+
     path = resolve_upload_file(f"avatars/{filename}")
     if path is None:
         raise HTTPException(status_code=404, detail="Avatar not found")
@@ -108,6 +108,8 @@ async def update_my_profile(
     current_user: dict = Depends(require_profile_access),
 ):
     """تعديل الموظف لبياناته الشخصية (الاسم، الإيميل، الهاتف)"""
+    models = models_for_session(db)
+    User, EmailVerificationToken = models.User, models.EmailVerificationToken
     user = db.query(User).filter(User.user_id == current_user['user_id']).first()
 
     # Email/username changes require verification
@@ -152,6 +154,8 @@ async def change_my_password(
     current_user: dict = Depends(get_self_service_user)
 ):
     """تغيير كلمة المرور بعد التحقق من القديمة (Section 3)"""
+    models = models_for_session(db)
+    User, RefreshToken = models.User, models.RefreshToken
     user = db.query(User).filter(User.user_id == current_user['user_id']).first()
 
     if not verify_password(payload.old_password, user.password_hash):
@@ -184,6 +188,7 @@ async def upload_my_avatar(
     current_user: dict = Depends(require_profile_access),
 ):
     """رفع صورة شخصية (Avatar) وحفظ المسار (Section 3)"""
+    User = models_for_session(db).User
     user = db.query(User).filter(User.user_id == current_user['user_id']).first()
     
     if not file.filename:
@@ -234,6 +239,7 @@ async def upload_my_avatar(
 @router.get("/roles", response_model=List[RoleResponse])
 def get_available_roles(db: Session = Depends(get_db)):
     """جلب الرتب لملء القوائم المنسدلة (Dropdowns)"""
+    Role = models_for_session(db).Role
     return db.query(Role).filter(Role.role_name != "Owner").all()
 
 @router.get("/", response_model=List[UserResponse])
@@ -243,6 +249,8 @@ def list_all_users(
     _tenant_access: dict = Depends(require_tenant_isolation),
 ):
     """List users belonging to the authenticated customer's tenant."""
+    models = models_for_session(db)
+    User, Role = models.User, models.Role
     tenant_id = current_user["customer_profile_id"]
     tenant_users = tenant_member_user_ids(db, tenant_id)
     users = (
@@ -272,6 +280,12 @@ def authorize_new_user(
     _tenant_access: dict = Depends(require_tenant_isolation),
 ):
     """Add an Officer to the authenticated customer's tenant."""
+    models = models_for_session(db)
+    User, Role, CustomerProfile = (
+        models.User,
+        models.Role,
+        models.CustomerProfile,
+    )
     if db.query(User).filter(or_(User.username == payload.username, User.email == payload.email)).first():
         raise HTTPException(status_code=400, detail="Username or Email already registered")
 
@@ -320,6 +334,8 @@ def revoke_user_access(
     _tenant_access: dict = Depends(require_tenant_isolation),
 ):
     """Revoke an Officer account belonging to the authenticated tenant."""
+    models = models_for_session(db)
+    User, Role = models.User, models.Role
     query = (
         db.query(User)
         .join(Role, User.role_id == Role.role_id)
@@ -354,6 +370,7 @@ def my_activity(
 
 @router.get("/profile/sessions")
 def my_sessions(db: Session = Depends(get_db), current_user: dict = Depends(get_self_service_user)):
+    RefreshToken = models_for_session(db).RefreshToken
     tokens = db.query(RefreshToken).filter(RefreshToken.user_id == current_user.get("user_id")).all()
     return [
         {
@@ -374,6 +391,7 @@ def my_sessions(db: Session = Depends(get_db), current_user: dict = Depends(get_
 
 @router.post("/profile/logout-all")
 def logout_all(db: Session = Depends(get_db), current_user: dict = Depends(get_self_service_user)):
+    RefreshToken = models_for_session(db).RefreshToken
     tokens = db.query(RefreshToken).filter(RefreshToken.user_id == current_user.get("user_id")).all()
     for t in tokens:
         t.revoked = True
@@ -389,6 +407,8 @@ def logout_all(db: Session = Depends(get_db), current_user: dict = Depends(get_s
 
 @router.post("/profile/change-email")
 def request_email_change(payload: dict, db: Session = Depends(get_db), current_user: dict = Depends(get_self_service_user)):
+    models = models_for_session(db)
+    User, EmailVerificationToken = models.User, models.EmailVerificationToken
     new_email = payload.get("new_email")
     if not new_email:
         raise HTTPException(status_code=400, detail="new_email required")

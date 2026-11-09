@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import getpass
 import logging
 import re
@@ -7,8 +9,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..database.session import SessionLocal
-from ..models.models import Role, User
+from ..core.runtime_profile import RuntimeProfile, resolve_runtime_profile
+from ..models.runtime_models import models_for_session
 from ..core.security import hash_password
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,13 @@ def provision_owner(
     email: str,
     password: str,
 ) -> User:
+    models = models_for_session(db)
+    if db.info.get("aeroguard_runtime_profile") not in {
+        None,
+        RuntimeProfile.CENTRAL.value,
+    }:
+        raise RuntimeError("Owner provisioning requires a Central ORM session.")
+    Role, User = models.Role, models.User
     normalized_name = full_name.strip()
     normalized_username = username.strip()
     normalized_email = email.strip().lower()
@@ -105,6 +114,11 @@ def provision_owner(
 
 def main() -> int:
     try:
+        if resolve_runtime_profile() is not RuntimeProfile.CENTRAL:
+            raise RuntimeError(
+                "Owner provisioning requires the Central runtime profile."
+            )
+
         full_name = input("Owner full name: ").strip()
         username = input("Owner username: ").strip()
         email = input("Owner email: ").strip()
@@ -113,15 +127,23 @@ def main() -> int:
         if password != password_confirmation:
             raise ValueError("Passwords do not match.")
 
-        with SessionLocal() as db:
-            owner = provision_owner(
-                db,
-                full_name=full_name,
-                username=username,
-                email=email,
-                password=password,
-            )
-        print(f"Owner account '{owner.username}' created successfully.")
+        from ..main import create_central_app
+
+        central_app = create_central_app()
+        try:
+            with central_app.state.session_factory() as db:
+                owner = provision_owner(
+                    db,
+                    full_name=full_name,
+                    username=username,
+                    email=email,
+                    password=password,
+                )
+                owner_username = owner.username
+        finally:
+            central_app.state.database_engine.dispose()
+
+        print(f"Owner account '{owner_username}' created successfully.")
         return 0
     except (ValueError, RuntimeError) as exc:
         print(f"Owner provisioning failed: {exc}", file=sys.stderr)

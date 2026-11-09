@@ -13,7 +13,7 @@ from ...core.customer_features import (
 )
 from ...services.ai_service import AIService, build_screenshot_filename
 from ...repositories.ai_repository import AIRepository
-from ...models.models import AIEvent, Camera
+from ...models.runtime_models import models_for_session
 from ...core.tenant import tenant_camera_child_filter, tenant_owner_filter
 from fastapi.responses import FileResponse
 import os
@@ -23,6 +23,8 @@ router = APIRouter(dependencies=[Depends(require_tenant_isolation)])
 
 @router.get("/ai/events")
 def list_ai_events(camera_id: Optional[str] = None, event_id_prefix: Optional[str] = None, limit: int = 100, offset: int = 0, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _feature_access: dict = Depends(require_any_customer_feature("alerts", "analytics"))):
+    models = models_for_session(db)
+    AIEvent, Camera = models.AIEvent, models.Camera
     repo = AIRepository(db)
     tenant_id = current_user.get("customer_profile_id")
     if camera_id:
@@ -93,6 +95,7 @@ def list_ai_events(camera_id: Optional[str] = None, event_id_prefix: Optional[st
 
 @router.patch("/ai/events/{event_id}/read")
 def mark_ai_event_read(event_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _alerts_feature: dict = Depends(require_customer_feature("alerts"))):
+    AIEvent = models_for_session(db).AIEvent
     repo = AIRepository(db)
     tenant_id = current_user.get("customer_profile_id")
     event = repo.get_finalized_event(event_id)
@@ -114,6 +117,7 @@ def mark_ai_event_read(event_id: str, db: Session = Depends(get_db), current_use
 
 @router.post("/ai/events/read-all")
 def mark_all_ai_events_read(db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _alerts_feature: dict = Depends(require_customer_feature("alerts"))):
+    AIEvent = models_for_session(db).AIEvent
     repo = AIRepository(db)
     tenant_id = current_user.get("customer_profile_id")
     query = db.query(AIEvent)
@@ -134,6 +138,7 @@ def mark_all_ai_events_read(db: Session = Depends(get_db), current_user: dict = 
 
 @router.get("/ai/events/{event_id}")
 def get_ai_event(event_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _feature_access: dict = Depends(require_any_customer_feature("alerts", "analytics"))):
+    AIEvent = models_for_session(db).AIEvent
     repo = AIRepository(db)
     ev = repo.get_finalized_event(event_id)
     if ev and not db.query(AIEvent).filter(
@@ -162,7 +167,7 @@ def get_ai_event(event_id: str, db: Session = Depends(get_db), current_user: dic
 
 @router.post("/ai/events/manual")
 async def create_ai_event_manual(camera_id: str, detection_type: str, severity: str, confidence: Optional[float] = None, file: Optional[UploadFile] = File(None), db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _alerts_feature: dict = Depends(require_customer_feature("alerts")), _camera_feature: dict = Depends(require_customer_feature("cameras"))):
-    from ...models.models import Camera
+    Camera = models_for_session(db).Camera
     tenant_id = current_user.get("customer_profile_id")
     cam = db.query(Camera).filter(
         Camera.camera_id == camera_id,
@@ -191,6 +196,8 @@ async def create_ai_event_manual(camera_id: str, detection_type: str, severity: 
 
 @router.get("/ai/events/{event_id}/screenshot")
 def get_ai_event_screenshot(event_id: str, db: Session = Depends(get_db), current_user: dict = Depends(get_resource_user), _feature_access: dict = Depends(require_any_customer_feature("alerts", "analytics"))):
+    models = models_for_session(db)
+    AIEvent, Camera = models.AIEvent, models.Camera
     repo = AIRepository(db)
     ev = repo.get_finalized_event(event_id)
     if ev and not db.query(AIEvent).filter(

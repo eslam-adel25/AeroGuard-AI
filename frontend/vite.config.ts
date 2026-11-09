@@ -1,14 +1,71 @@
 import { defineConfig, loadEnv } from "vite";
+import type { ViteDevServer } from "vite";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Socket } from "node:net";
 import react from "@vitejs/plugin-react";
+
+function isAllowedGo2rtcMediaRequest(url: string | undefined) {
+  const parsed = new URL(url || "/", "http://127.0.0.1");
+  const source = parsed.searchParams.get("src");
+  return (
+    (parsed.pathname === "/go2rtc/api/stream.m3u8" ||
+      parsed.pathname === "/go2rtc/api/ws") &&
+    Boolean(source && /^[0-9a-f-]{36}$/i.test(source))
+  );
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  const target = env.VITE_API_PROXY_TARGET || "http://127.0.0.1:8000";
+  const apiPort =
+    process.env.AEROGUARD_API_PORT ||
+    process.env.PORT ||
+    env.AEROGUARD_API_PORT ||
+    env.PORT ||
+    "8000";
+  const target =
+    env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${apiPort}`;
 
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: "aeroguard-go2rtc-development-boundary",
+        configureServer(server: ViteDevServer) {
+          server.middlewares.use(
+            (
+              request: IncomingMessage,
+              response: ServerResponse,
+              next: () => void,
+            ) => {
+              if (
+                request.url?.startsWith("/go2rtc") &&
+                !isAllowedGo2rtcMediaRequest(request.url)
+              ) {
+                response.statusCode = 404;
+                response.end();
+                return;
+              }
+              next();
+            },
+          );
+          server.httpServer?.on(
+            "upgrade",
+            (request: IncomingMessage, socket: Socket) => {
+              if (
+                request.url?.startsWith("/go2rtc") &&
+                !isAllowedGo2rtcMediaRequest(request.url)
+              ) {
+                socket.end(
+                  "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n",
+                );
+              }
+            },
+          );
+        },
+      },
+    ],
     server: {
-      host: "0.0.0.0",
+      host: env.AEROGUARD_DEV_HOST || "127.0.0.1",
       port: 5173,
       proxy: {
         "/api": {

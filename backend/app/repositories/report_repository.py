@@ -1,11 +1,12 @@
+from __future__ import annotations
+
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, or_, cast
 from sqlalchemy.types import String
 from datetime import date
 import logging
 
-from ..models.models import Detection, Camera, Report
-from ..models.models import AIEvent
+from ..models.runtime_models import models_for_session
 from .ai_repository import AIRepository
 from ..core.tenant import (
     PLATFORM_TENANT_SCOPE,
@@ -20,6 +21,11 @@ logger = logging.getLogger(__name__)
 class ReportRepository:
     def __init__(self, db: Session):
         self.db = db
+        models = models_for_session(db)
+        self.Detection = models.Detection
+        self.Camera = models.Camera
+        self.Report = models.Report
+        self.AIEvent = models.AIEvent
 
     # Persistent reports storage
     def create_report_record(
@@ -32,7 +38,7 @@ class ReportRepository:
         payload: dict,
         customer_profile_id: str | None = None,
     ):
-        report = Report(
+        report = self.Report(
             owner_id=owner_id,
             customer_profile_id=customer_profile_id,
             generated_by=generated_by,
@@ -56,6 +62,7 @@ class ReportRepository:
         is_admin: bool = False,
         customer_profile_id: str | None = None,
     ):
+        Report = self.Report
         q = self.db.query(Report).filter(Report.report_id == report_id)
         if customer_profile_id == PLATFORM_TENANT_SCOPE:
             pass
@@ -99,6 +106,7 @@ class ReportRepository:
         end_date: str | None = None,
         customer_profile_id: str | None = None,
     ):
+        Report = self.Report
         q = self.db.query(Report)
         if customer_profile_id == PLATFORM_TENANT_SCOPE:
             pass
@@ -186,6 +194,9 @@ class ReportRepository:
         is_admin: bool = False,
         customer_profile_id: str | None = None,
     ):
+        Detection = self.Detection
+        Camera = self.Camera
+        AIEvent = self.AIEvent
         filters = [
             func.date(Detection.detected_at) >= start_date,
             func.date(Detection.detected_at) <= end_date,
@@ -317,7 +328,7 @@ class ReportRepository:
             )
             .group_by(AIEvent.detection_type)
         )
-        ai_distribution = AIRepository.exclude_pending_events(ai_distribution).all()
+        ai_distribution = AIRepository(self.db).exclude_pending_events(ai_distribution).all()
 
         return {
             "summary": {

@@ -6,7 +6,7 @@ from datetime import datetime, date
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, desc
 
-from ..models.models import AIEvent, Tracking, Camera
+from ..models.runtime_models import models_for_session
 from ..core.tenant import tenant_camera_child_filter
 
 
@@ -19,10 +19,13 @@ class AIRepository:
 
     def __init__(self, db: Session):
         self.db = db
+        models = models_for_session(db)
+        self.AIEvent = models.AIEvent
+        self.Tracking = models.Tracking
+        self.Camera = models.Camera
 
-    @staticmethod
-    def exclude_pending_events(query):
-        pending = AIEvent.event_metadata["_pending_screenshot"].as_boolean()
+    def exclude_pending_events(self, query):
+        pending = self.AIEvent.event_metadata["_pending_screenshot"].as_boolean()
         return query.filter(or_(pending.is_(None), pending.is_(False)))
 
     # -----------------
@@ -37,13 +40,13 @@ class AIRepository:
         confidence: Optional[float] = None,
     ) -> Tracking:
         camera = (
-            self.db.query(Camera)
-            .filter(Camera.camera_id == camera_id)
+            self.db.query(self.Camera)
+            .filter(self.Camera.camera_id == camera_id)
             .first()
         )
         if camera is None:
             raise ValueError("Camera not found")
-        t = Tracking(
+        t = self.Tracking(
             camera_id=camera_id,
             customer_profile_id=camera.customer_profile_id,
             track_type=track_type,
@@ -57,7 +60,7 @@ class AIRepository:
         return t
 
     def get_tracking(self, track_id: str) -> Optional[Tracking]:
-        return self.db.query(Tracking).filter(Tracking.track_id == track_id).first()
+        return self.db.query(self.Tracking).filter(self.Tracking.track_id == track_id).first()
 
     def update_tracking(self, track_id: str, **kwargs: Any) -> Optional[Tracking]:
         t = self.get_tracking(track_id)
@@ -78,12 +81,12 @@ class AIRepository:
         offset: int = 0,
         active_only: bool = False,
     ) -> List[Tracking]:
-        q = self.db.query(Tracking)
+        q = self.db.query(self.Tracking)
         if camera_id:
-            q = q.filter(Tracking.camera_id == camera_id)
+            q = q.filter(self.Tracking.camera_id == camera_id)
         if active_only:
-            q = q.filter(Tracking.last_seen_at.isnot(None))
-        return q.order_by(desc(Tracking.last_seen_at)).limit(limit).offset(offset).all()
+            q = q.filter(self.Tracking.last_seen_at.isnot(None))
+        return q.order_by(desc(self.Tracking.last_seen_at)).limit(limit).offset(offset).all()
 
     # -----------------
     # AIEvent methods
@@ -103,17 +106,17 @@ class AIRepository:
         if "metadata" in payload:
             payload["event_metadata"] = payload.pop("metadata")
 
-        ev = AIEvent(**payload)
+        ev = self.AIEvent(**payload)
         self.db.add(ev)
         self.db.commit()
         self.db.refresh(ev)
         return ev
 
     def get_event(self, event_id: str) -> Optional[AIEvent]:
-        return self.db.query(AIEvent).filter(AIEvent.event_id == event_id).first()
+        return self.db.query(self.AIEvent).filter(self.AIEvent.event_id == event_id).first()
 
     def get_finalized_event(self, event_id: str) -> Optional[AIEvent]:
-        query = self.db.query(AIEvent).filter(AIEvent.event_id == event_id)
+        query = self.db.query(self.AIEvent).filter(self.AIEvent.event_id == event_id)
         return self.exclude_pending_events(query).first()
 
     def update_event(self, event_id: str, **kwargs: Any) -> Optional[AIEvent]:
@@ -153,22 +156,22 @@ class AIRepository:
         offset: int = 0,
         customer_profile_id: Optional[str] = None,
     ) -> List[AIEvent]:
-        q = self.db.query(AIEvent)
+        q = self.db.query(self.AIEvent)
         filters = []
         if camera_id:
-            filters.append(AIEvent.camera_id == camera_id)
+            filters.append(self.AIEvent.camera_id == camera_id)
         if user_id:
-            filters.append(AIEvent.detected_by == user_id)
+            filters.append(self.AIEvent.detected_by == user_id)
         if owner_id:
-            q = q.join(Camera, Camera.camera_id == AIEvent.camera_id)
-            filters.append(Camera.owner_id == owner_id)
+            q = q.join(self.Camera, self.Camera.camera_id == self.AIEvent.camera_id)
+            filters.append(self.Camera.owner_id == owner_id)
         if customer_profile_id:
             filters.append(
                 tenant_camera_child_filter(
-                    AIEvent,
+                    self.AIEvent,
                     self.db,
                     customer_profile_id,
-                    actor_column=AIEvent.detected_by,
+                    actor_column=self.AIEvent.detected_by,
                 )
             )
         elif not owner_id:
@@ -176,16 +179,16 @@ class AIRepository:
         if exclude_pending_screenshots:
             q = self.exclude_pending_events(q)
         if detection_type:
-            filters.append(AIEvent.detection_type.ilike(f"%{detection_type}%"))
+            filters.append(self.AIEvent.detection_type.ilike(f"%{detection_type}%"))
         if severity:
-            filters.append(AIEvent.severity.ilike(f"%{severity}%"))
+            filters.append(self.AIEvent.severity.ilike(f"%{severity}%"))
         if start_date:
-            filters.append(func.date(AIEvent.created_at) >= start_date)
+            filters.append(func.date(self.AIEvent.created_at) >= start_date)
         if end_date:
-            filters.append(func.date(AIEvent.created_at) <= end_date)
+            filters.append(func.date(self.AIEvent.created_at) <= end_date)
         if filters:
             q = q.filter(and_(*filters))
-        q = q.order_by(AIEvent.created_at.desc()).limit(limit).offset(offset)
+        q = q.order_by(self.AIEvent.created_at.desc()).limit(limit).offset(offset)
         return q.all()
 
     def count_unread_events(
@@ -195,22 +198,22 @@ class AIRepository:
         exclude_pending_screenshots: bool = False,
         customer_profile_id: Optional[str] = None,
     ) -> int:
-        q = self.db.query(func.count(AIEvent.event_id)).filter(
-            AIEvent.is_read.is_(False)
+        q = self.db.query(func.count(self.AIEvent.event_id)).filter(
+            self.AIEvent.is_read.is_(False)
         )
         if camera_id:
-            q = q.filter(AIEvent.camera_id == camera_id)
+            q = q.filter(self.AIEvent.camera_id == camera_id)
         if owner_id:
-            q = q.join(Camera, Camera.camera_id == AIEvent.camera_id).filter(
-                Camera.owner_id == owner_id
+            q = q.join(self.Camera, self.Camera.camera_id == self.AIEvent.camera_id).filter(
+                self.Camera.owner_id == owner_id
             )
         if customer_profile_id:
             q = q.filter(
                 tenant_camera_child_filter(
-                    AIEvent,
+                    self.AIEvent,
                     self.db,
                     customer_profile_id,
-                    actor_column=AIEvent.detected_by,
+                    actor_column=self.AIEvent.detected_by,
                 )
             )
         elif not owner_id:
@@ -233,40 +236,40 @@ class AIRepository:
         customer_profile_id: Optional[str] = None,
     ) -> Tuple[int, List[Dict[str, Any]]]:
         q = self.db.query(
-            AIEvent,
-            Camera.camera_name,
-            Camera.location,
-        ).join(Camera, Camera.camera_id == AIEvent.camera_id)
+            self.AIEvent,
+            self.Camera.camera_name,
+            self.Camera.location,
+        ).join(self.Camera, self.Camera.camera_id == self.AIEvent.camera_id)
         filters = []
         if camera_id:
-            filters.append(AIEvent.camera_id == camera_id)
+            filters.append(self.AIEvent.camera_id == camera_id)
         if owner_id:
-            filters.append(Camera.owner_id == owner_id)
+            filters.append(self.Camera.owner_id == owner_id)
         if customer_profile_id:
             filters.append(
                 tenant_camera_child_filter(
-                    AIEvent,
+                    self.AIEvent,
                     self.db,
                     customer_profile_id,
-                    actor_column=AIEvent.detected_by,
+                    actor_column=self.AIEvent.detected_by,
                 )
             )
         elif not owner_id:
             filters.append(False)
         if detection_type:
-            filters.append(AIEvent.detection_type.ilike(f"%{detection_type}%"))
+            filters.append(self.AIEvent.detection_type.ilike(f"%{detection_type}%"))
         if severity:
-            filters.append(AIEvent.severity.ilike(f"%{severity}%"))
+            filters.append(self.AIEvent.severity.ilike(f"%{severity}%"))
         if start_date:
-            filters.append(func.date(AIEvent.created_at) >= start_date)
+            filters.append(func.date(self.AIEvent.created_at) >= start_date)
         if end_date:
-            filters.append(func.date(AIEvent.created_at) <= end_date)
+            filters.append(func.date(self.AIEvent.created_at) <= end_date)
         if filters:
             q = q.filter(and_(*filters))
         q = self.exclude_pending_events(q)
 
         total = q.count()
-        rows = q.order_by(AIEvent.created_at.desc()).limit(limit).offset(offset).all()
+        rows = q.order_by(self.AIEvent.created_at.desc()).limit(limit).offset(offset).all()
 
         items: List[Dict[str, Any]] = []
         for event, camera_name, location in rows:
@@ -294,26 +297,26 @@ class AIRepository:
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
     ) -> List[Tuple[str, int]]:
-        q = self.db.query(AIEvent.detection_type, func.count(AIEvent.event_id).label("count"))
+        q = self.db.query(self.AIEvent.detection_type, func.count(self.AIEvent.event_id).label("count"))
         filters = []
         if camera_id:
-            filters.append(AIEvent.camera_id == camera_id)
+            filters.append(self.AIEvent.camera_id == camera_id)
         if start_date:
-            filters.append(func.date(AIEvent.created_at) >= start_date)
+            filters.append(func.date(self.AIEvent.created_at) >= start_date)
         if end_date:
-            filters.append(func.date(AIEvent.created_at) <= end_date)
-        pending = AIEvent.event_metadata["_pending_screenshot"].as_boolean()
+            filters.append(func.date(self.AIEvent.created_at) <= end_date)
+        pending = self.AIEvent.event_metadata["_pending_screenshot"].as_boolean()
         filters.append(or_(pending.is_(None), pending.is_(False)))
         if filters:
             q = q.filter(and_(*filters))
-        q = q.group_by(AIEvent.detection_type)
+        q = q.group_by(self.AIEvent.detection_type)
         rows = q.all()
         return [(row.detection_type, int(row.count or 0)) for row in rows]
 
     def recent_events(self, limit: int = 20) -> List[Dict[str, Any]]:
         rows = (
-            self.exclude_pending_events(self.db.query(AIEvent))
-            .order_by(AIEvent.created_at.desc())
+            self.exclude_pending_events(self.db.query(self.AIEvent))
+            .order_by(self.AIEvent.created_at.desc())
             .limit(limit)
             .all()
         )

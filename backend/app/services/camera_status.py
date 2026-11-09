@@ -1,6 +1,6 @@
 import time
 
-from ..models.models import Camera
+from ..models.runtime_models import models_for_session
 
 
 # Require recent frames, but tolerate brief stream delays for ten seconds.
@@ -60,6 +60,7 @@ def apply_camera_runtime_statuses(cameras, ai_engine):
 
 
 def reconcile_orphaned_processing_statuses(db):
+    Camera = models_for_session(db).Camera
     updated = db.query(Camera).filter(
         Camera.status == "Processing"
     ).update(

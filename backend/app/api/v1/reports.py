@@ -14,7 +14,7 @@ from ...core.customer_features import require_customer_feature
 from ...core.tenant import PLATFORM_TENANT_SCOPE, tenant_owner_filter
 from ...repositories.report_repository import ReportRepository
 from ...repositories.ai_repository import AIRepository
-from ...models.models import Camera
+from ...models.runtime_models import models_for_session
 from ...ai.processor import ai_engine
 from ...services.camera_status import apply_camera_runtime_statuses
 import json
@@ -413,6 +413,7 @@ async def export_report_pdf(report_id: str = Query(...), db: Session = Depends(g
     camera_scope = None
     report_filters = report.filters or {}
     if report_filters.get("camera_id"):
+        Camera = models_for_session(db).Camera
         camera_query = db.query(Camera).filter(
             Camera.camera_id == report_filters["camera_id"]
         )

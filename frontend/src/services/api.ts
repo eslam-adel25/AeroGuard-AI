@@ -27,6 +27,12 @@ const api = axios.create({
 });
 
 export const getStoredAuthToken = () => {
+  if (
+    window.aeroguardDesktop?.isDesktop &&
+    localStorage.getItem("ag_desktop_authenticated") === "1"
+  ) {
+    return "desktop-session";
+  }
   const token = localStorage.getItem("ag_token");
   if (!token || token === "null" || token === "undefined") {
     localStorage.removeItem("ag_token");
@@ -43,6 +49,7 @@ export const clearCustomerScopedState = () => {
 
 export const clearAuthState = () => {
   localStorage.removeItem("ag_token");
+  localStorage.removeItem("ag_desktop_authenticated");
   localStorage.removeItem("user");
   clearCustomerScopedState();
 };
@@ -183,6 +190,68 @@ export interface AuthState {
   enabled_features?: string[];
 }
 
+export interface CustomerPortalAccount {
+  customer_profile_id: string;
+  full_name: string;
+  email: string;
+  is_verified: boolean;
+  workflow_status: string;
+  account_status: string;
+  rejection_message?: string | null;
+  subscription?: CustomerPortalSubscription | null;
+  subscriptions?: CustomerPortalSubscription[];
+  payments?: CustomerPortalPayment[];
+}
+
+export interface CustomerPortalSubscription {
+  subscription_id: string;
+  plan_name: string;
+  status: string;
+  price: string | number;
+  currency: string;
+  billing_interval: string;
+  max_camera_count: number | null;
+  max_device_count: number | null;
+  feature_keys: string[];
+  effective_feature_keys: string[];
+  start_at: string | null;
+  end_at: string | null;
+  renewal_at: string | null;
+  license_status?: string | null;
+  entitlement_version?: number | null;
+}
+
+export interface CustomerPortalPayment {
+  payment_id: string;
+  subscription_id: string;
+  status: string;
+  amount: string | number;
+  currency: string;
+  external_reference: string;
+  customer_note: string | null;
+  decision_note: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+}
+
+export interface DesktopDevice {
+  device_id: string;
+  display_name: string;
+  platform: string;
+  app_version: string;
+  status: string;
+  created_at: string;
+  last_seen_at: string;
+  revoked_at: string | null;
+  revocation_reason: string | null;
+}
+
+export interface CustomerDesktopDevices {
+  items: DesktopDevice[];
+  effective_device_limit: number | null;
+  active_device_count: number;
+}
+
 export const persistAuthState = (user: AuthState) => {
   try {
     const previousUser = JSON.parse(localStorage.getItem("user") || "null") as
@@ -226,6 +295,30 @@ export const authService = {
   logout: () => {
     clearAuthState();
   },
+};
+
+export const portalService = {
+  getAccount: () => api.get<CustomerPortalAccount>("/portal/account"),
+  submitPayment: (
+    subscriptionId: string,
+    payment: {
+      external_reference: string;
+      amount: number;
+      customer_note?: string;
+    },
+  ) =>
+    api.post<CustomerPortalPayment>(
+      `/portal/subscriptions/${subscriptionId}/payments`,
+      payment,
+    ),
+};
+
+export const desktopDeviceService = {
+  listMine: () => api.get<CustomerDesktopDevices>("/devices/me"),
+  revokeMine: (deviceId: string, reason: string) =>
+    api.delete(`/devices/me/${encodeURIComponent(deviceId)}`, {
+      data: { reason },
+    }),
 };
 
 /**

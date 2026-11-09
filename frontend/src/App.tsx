@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { Bell, X, CheckCircle2 } from "lucide-react";
+import { Bell, X, CheckCircle2, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import Sidebar, { type ActivePage } from "./components/Sidebar";
@@ -11,6 +11,7 @@ import Analytics from "./pages/Analytics";
 import Users from "./pages/Profile";
 import Settings from "./pages/Settings";
 import Login from "./pages/auth/Login";
+import DesktopAuthorization from "./pages/auth/DesktopAuthorization";
 import Register from "./pages/auth/Register";
 import VerifyEmail from "./pages/auth/VerifyEmail";
 import PrivacyPolicy from "./pages/public/PrivacyPolicy";
@@ -23,6 +24,9 @@ import InactiveAccount from "./pages/auth/InactiveAccount";
 import OwnerLanding from "./pages/auth/OwnerLanding";
 import CustomerList from "./pages/owner/CustomerList";
 import CustomerDetails from "./pages/owner/CustomerDetails";
+import CustomerPortal from "./pages/CustomerPortal";
+import InstallationGuide from "./pages/InstallationGuide";
+import DownloadPage from "./pages/DownloadPage";
 import LanguageSwitcher from "./components/LanguageSwitcher";
 import AlertHistory from "./pages/AlertHistory";
 import ScreenshotModal from "./components/ScreenshotModal";
@@ -44,6 +48,7 @@ import {
   type NotificationItem,
   type NotificationSeverity,
 } from "./services/notificationService";
+import { isCentralPortalAvailable } from "./config/portal-navigation.cjs";
 
 const ACTIVE_PAGE_IDS = [
   "dashboard",
@@ -85,7 +90,12 @@ function App() {
   });
   const [authState, setAuthState] = useState<AuthState | null>(null);
   const currentUserIdRef = useRef<string | null>(null);
-  currentUserIdRef.current = authState?.user_id ?? null;
+  useEffect(() => {
+    currentUserIdRef.current = authState?.user_id ?? null;
+  }, [authState?.user_id]);
+  const showCentralPortal = isCentralPortalAvailable(
+    window.aeroguardDesktop,
+  );
   const [isResolvingAuth, setIsResolvingAuth] = useState(
     () => !!getStoredAuthToken(),
   );
@@ -161,7 +171,13 @@ function App() {
   const handleLogin = (token: string, user: AuthState) => {
     closeActiveSocket();
     clearCustomerPresentationState();
-    localStorage.setItem("ag_token", token);
+    if (window.aeroguardDesktop?.isDesktop) {
+      localStorage.setItem("ag_desktop_authenticated", "1");
+      localStorage.removeItem("ag_token");
+    } else {
+      localStorage.setItem("ag_token", token);
+      localStorage.removeItem("ag_desktop_authenticated");
+    }
     persistAuthState(user);
     localStorage.removeItem("ag_active_page");
     setAuthState(user);
@@ -275,6 +291,13 @@ function App() {
       }
     }
 
+    if (window.aeroguardDesktop?.isDesktop) {
+      try {
+        await window.aeroguardDesktop.disconnectAccount();
+      } catch (error) {
+        console.warn("Desktop sign-out completed with a remote revocation warning", error);
+      }
+    }
     clearAuthState();
     clearCustomerPresentationState();
     setAuthState(null);
@@ -633,6 +656,14 @@ function App() {
           </div>
 
           <div className="relative flex items-center gap-3">
+            <Link
+              to="/portal"
+              hidden={!showCentralPortal}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 transition hover:bg-white/5 hover:text-white"
+            >
+              <UserRound size={16} />
+              <span className="hidden sm:inline">{t("customerPortal.title")}</span>
+            </Link>
             <LanguageSwitcher />
 
             {canAccessAlerts && (
@@ -945,6 +976,10 @@ function App() {
           }
         />
         <Route
+          path="/desktop/authorize"
+          element={<DesktopAuthorization />}
+        />
+        <Route
           path="/register"
           element={
             isResolvingAuth ? (
@@ -958,12 +993,38 @@ function App() {
         />
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route
+          path="/portal"
+          element={
+            isResolvingAuth ? (
+              authLoading
+            ) : !showCentralPortal ? (
+              <Navigate
+                to={isAuthenticated ? authenticatedDestination() : "/login"}
+                replace
+              />
+            ) : isAuthenticated && !authState?.is_owner ? (
+              <CustomerPortal />
+            ) : (
+              <Navigate
+                to={isAuthenticated ? authenticatedDestination() : "/login"}
+                replace
+              />
+            )
+          }
+        />
+        <Route path="/install" element={<InstallationGuide />} />
+        <Route path="/download" element={<DownloadPage />} />
+        <Route
           path="/activation-pending"
           element={
             isResolvingAuth ? (
               authLoading
             ) : isPendingCustomer ? (
-              <ActivationPending onLogout={handleLogout} />
+              <ActivationPending
+                onLogout={handleLogout}
+                isEmailVerified={authState?.is_verified ?? false}
+                showCustomerPortalLink={showCentralPortal}
+              />
             ) : (
               <Navigate to={isAuthenticated ? authenticatedDestination() : "/login"} replace />
             )
@@ -976,7 +1037,10 @@ function App() {
               authLoading
             ) : isAuthenticated &&
               authState?.account_status === "INACTIVE" ? (
-              <InactiveAccount onLogout={handleLogout} />
+              <InactiveAccount
+                onLogout={handleLogout}
+                showCustomerPortalLink={showCentralPortal}
+              />
             ) : (
               <Navigate to={isAuthenticated ? authenticatedDestination() : "/login"} replace />
             )
@@ -1003,6 +1067,10 @@ function App() {
           <Route
             path="requests/under-review"
             element={<CustomerList queue="under-review" />}
+          />
+          <Route
+            path="requests/rejected"
+            element={<CustomerList queue="rejected" />}
           />
           <Route path="customers" element={<CustomerList queue="customers" />} />
           <Route

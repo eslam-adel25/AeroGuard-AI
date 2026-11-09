@@ -72,6 +72,39 @@ Secrets and email delivery
 - SMTP and JWT settings are read from environment variables.
 - The backend can log verification email content when SMTP is not configured, but this is not a production email delivery path.
 
+Central license signing
+
+- Central license artifacts use JWS Compact Serialization with Ed25519 and the
+  pinned JOSE algorithm `EdDSA`; the protected header requires `alg`, `kid`,
+  and `typ: JWT`. The license claims use schema version 1 and fixed
+  `urn:aeroguard:central-license-authority` issuer and
+  `urn:aeroguard:license-verifier` audience values.
+- Signing-key metadata and public JWKs are stored only in the Central ORM
+  registry. Private key material is held by the configured protected-file
+  provider outside the repository. Set
+  `AEROGUARD_CENTRAL_SIGNING_KEY_DIR` to an absolute directory dedicated to the
+  Central service identity. On POSIX, the provider enforces directory mode
+  `0700`, key-file mode `0600`, and current-service ownership. On Windows, it
+  uses current-user DPAPI encryption so only the Central service identity can
+  decrypt the key file. Do not point it at source, build, frontend, Electron,
+  Local, or customer data directories.
+- Platform Owners can rotate and revoke signing keys through the
+  Central-only `/api/v1/owner/signing-keys` APIs. Public verification keys are
+  published at `/api/v1/.well-known/jwks.json`; the JWKS contains only active
+  and retired public keys and is cached for at most 60 seconds. Provider
+  references and private keys are never returned by these APIs.
+- Central signs artifacts only from its effective active subscription/license
+  state. The signed artifact is an immutable snapshot, not a live lookup:
+  after subscription, license, or feature entitlement changes, a previously
+  issued artifact can remain cryptographically valid until its short expiry.
+  A successful signature check alone does not establish current Central
+  subscription state.
+- Revocation removes a key from future JWKS responses and Central verification,
+  but disconnected installations may retain a cached public key. Key
+  revocation therefore does not immediately reach offline clients. Local key
+  synchronization, activation, and local license enforcement are not part of
+  this foundation.
+
 Recommended hardening for production
 
 - Use a managed secret store for DATABASE_URL, JWT secrets, and SMTP credentials.

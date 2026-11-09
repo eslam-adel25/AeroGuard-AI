@@ -6,11 +6,11 @@ from datetime import datetime
 from typing import Optional, Dict, Any
 from ..repositories.ai_repository import AIRepository
 from ..websocket.manager import manager
-from ..models.models import Camera
+from ..models.runtime_models import models_for_session
 from ..core.tenant import tenant_owner_filter
+from ..core.runtime_paths import get_upload_subdirectory
 
-UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads", "ai_events")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+UPLOAD_DIR = get_upload_subdirectory("ai_events")
 logger = logging.getLogger(__name__)
 
 
@@ -36,6 +36,7 @@ def build_screenshot_filename(
 class AIService:
     def __init__(self, db_session):
         self.repo = AIRepository(db_session)
+        self.Camera = models_for_session(db_session).Camera
 
     def _save_screenshot(
         self,
@@ -46,11 +47,11 @@ class AIService:
     ) -> str:
         when = when or datetime.utcnow()
         filename = build_screenshot_filename(camera_name, detection_type, when)
-        path = os.path.join(UPLOAD_DIR, filename)
+        path = str(UPLOAD_DIR / filename)
         if os.path.exists(path):
             unique_suffix = uuid.uuid4().hex[:8]
             filename = f"{os.path.splitext(filename)[0]}_{unique_suffix}.jpg"
-            path = os.path.join(UPLOAD_DIR, filename)
+            path = str(UPLOAD_DIR / filename)
         with open(path, "wb") as f:
             f.write(image_bytes)
         return path
@@ -69,6 +70,22 @@ class AIService:
         screenshot_bytes: Optional[bytes] = None,
         broadcast: bool = True,
     ):
+        if getattr(self.repo.db, "info", {}).get("aeroguard_runtime_profile") == "local":
+            from ..services.local_entitlement import require_feature
+
+            identity = {
+                "user_id": str(user_id or owner_id),
+                "role": None,
+                "customer_profile_id": customer_profile_id,
+            }
+            models = models_for_session(self.repo.db)
+            user = (
+                self.repo.db.query(models.User)
+                .filter(models.User.user_id == identity["user_id"])
+                .first()
+            )
+            identity["role"] = getattr(user, "local_role", None)
+            require_feature(self.repo.db, identity, "alerts")
         payload = {
             "camera_id": camera_id,
             "detected_by": user_id or owner_id,
@@ -79,20 +96,20 @@ class AIService:
         }
         camera = None
         if hasattr(self.repo, "db") and hasattr(self.repo.db, "query"):
-            camera_query = self.repo.db.query(Camera).filter(
-                Camera.camera_id == camera_id
+            camera_query = self.repo.db.query(self.Camera).filter(
+                self.Camera.camera_id == camera_id
             )
             if customer_profile_id:
                 camera_query = camera_query.filter(
                     tenant_owner_filter(
-                        Camera,
+                        self.Camera,
                         self.repo.db,
                         customer_profile_id,
-                        Camera.owner_id,
+                        self.Camera.owner_id,
                     )
                 )
             elif owner_id is not None:
-                camera_query = camera_query.filter(Camera.owner_id == owner_id)
+                camera_query = camera_query.filter(self.Camera.owner_id == owner_id)
             camera = camera_query.first()
         if not camera:
             raise ValueError("Camera not found or customer membership mismatch")
@@ -176,7 +193,7 @@ class AIService:
         camera = None
         if hasattr(self.repo, "db") and hasattr(self.repo.db, "query"):
             try:
-                camera = self.repo.db.query(Camera).filter(Camera.camera_id == ev.camera_id).first()
+                camera = self.repo.db.query(self.Camera).filter(self.Camera.camera_id == ev.camera_id).first()
             except Exception:
                 camera = None
 

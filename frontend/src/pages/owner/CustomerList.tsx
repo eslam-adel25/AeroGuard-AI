@@ -17,6 +17,10 @@ const headings: Record<OwnerQueue, { title: string; description: string }> = {
     title: "owner.sections.underReview.title",
     description: "owner.sections.underReview.description",
   },
+  rejected: {
+    title: "owner.sections.rejected.title",
+    description: "owner.sections.rejected.description",
+  },
   customers: {
     title: "owner.sections.customers.title",
     description: "owner.sections.customers.description",
@@ -149,7 +153,12 @@ const CustomerList = ({ queue }: { queue: OwnerQueue }) => {
                     <td className="px-5 py-4 text-gray-300">{formatDate(customer.registration_date, i18n.language)}</td>
                     <td className="px-5 py-4">
                       <span className={`rounded-full px-2.5 py-1 text-xs ${customer.account_status === "ACTIVE" ? "bg-emerald-500/10 text-emerald-300" : customer.account_status === "INACTIVE" ? "bg-rose-500/10 text-rose-300" : "bg-amber-500/10 text-amber-300"}`}>
-                        {t(accountStatusKey[customer.account_status] ?? "owner.status.pending")}
+                        {t(
+                          queue === "rejected"
+                            ? "owner.status.rejected"
+                            : accountStatusKey[customer.account_status] ??
+                                "owner.status.pending",
+                        )}
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">

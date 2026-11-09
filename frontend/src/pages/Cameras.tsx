@@ -63,6 +63,8 @@ interface Camera {
   camera_type: string;
   stream_url: string;
   status: string;
+  quota_eligible?: boolean | null;
+  quota_status?: string | null;
 }
 
 const Cameras = () => {
@@ -273,6 +275,7 @@ const Cameras = () => {
         {/* Camera Node CCTV Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {cameras.map((cam) => {
+            const quotaBlocked = cam.quota_status === "QUOTA_BLOCKED";
             const liveStatus = cam.status || "Offline";
             const isRtspCamera = ["LIVE", "NVR"].includes(
               cam.camera_type?.toUpperCase() ?? "",
@@ -367,6 +370,11 @@ const Cameras = () => {
                       {statusLabel}
                     </span>
                   </div>
+                  {quotaBlocked && (
+                    <p className="mb-3 rounded border border-amber-400/20 bg-amber-400/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                      {t("cameras.quotaBlocked")}
+                    </p>
+                  )}
 
                   <p className="text-gray-400 text-xs font-medium flex items-center gap-1.5 mb-6">
                     <MapPin size={13} className="text-gray-500" />
@@ -407,7 +415,7 @@ const Cameras = () => {
                           setStartingId(null);
                         }
                       }}
-                      disabled={startingId === cam.camera_id}
+                      disabled={startingId === cam.camera_id || quotaBlocked}
                       className="w-full bg-ag-success hover:bg-green-600 border border-transparent text-white py-3 rounded-lg flex items-center justify-center gap-2 text-xs font-bold transition-all uppercase tracking-wider disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {startingId === cam.camera_id ? (

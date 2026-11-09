@@ -1,0 +1,1 @@
+"""Central profile Alembic revisions."""

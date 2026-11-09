@@ -552,6 +552,11 @@ def test_live_camera_stop_during_validation_cancels_start_without_affecting_othe
     )
     monkeypatch.setattr(cameras_api, "ai_engine", processor)
     monkeypatch.setattr(
+        cameras_api.go2rtc_service,
+        "register_stream",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
         cameras_api,
         "_get_camera_for_user",
         lambda _db, _camera_id, _user: camera,
@@ -647,6 +652,11 @@ def test_live_camera_validation_failure_releases_startup_for_retry(monkeypatch):
     )
     monkeypatch.setattr(cameras_api, "ai_engine", processor)
     monkeypatch.setattr(
+        cameras_api.go2rtc_service,
+        "register_stream",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
         cameras_api,
         "_get_camera_for_user",
         lambda _db, _camera_id, _user: camera,
@@ -714,6 +724,11 @@ def test_cancelled_live_camera_start_releases_only_its_pending_reservation(monke
         status="Offline",
     )
     monkeypatch.setattr(cameras_api, "ai_engine", processor)
+    monkeypatch.setattr(
+        cameras_api.go2rtc_service,
+        "register_stream",
+        lambda *_args, **_kwargs: None,
+    )
     monkeypatch.setattr(
         cameras_api,
         "_get_camera_for_user",

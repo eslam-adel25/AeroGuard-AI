@@ -10,12 +10,13 @@ from ...core.auth_middleware import (
     get_authenticated_user,
 )
 from ...core.customer_features import has_customer_feature
+from ...core.runtime_paths import get_upload_root
 from ...core.tenant import tenant_camera_child_filter, tenant_owner_filter
 from ...database.session import get_db
-from ...models.models import AIEvent, Camera, User
+from ...models.runtime_models import models_for_session
 
 router = APIRouter(tags=["Protected files"])
-UPLOAD_ROOT = Path(__file__).resolve().parents[3] / "uploads"
+UPLOAD_ROOT = get_upload_root()
 
 
 def resolve_upload_file(relative_path: str) -> Path | None:
@@ -47,8 +48,14 @@ def get_protected_upload(
     db: Session = Depends(get_db),
     identity: dict = Depends(get_authenticated_user),
 ):
-    user: User = identity["_user"]
-    role_name = user.role.role_name if user.role else None
+    models = models_for_session(db)
+    user = identity["_user"]
+    is_local = db.info.get("aeroguard_runtime_profile") == "local"
+    role_name = (
+        user.local_role
+        if is_local
+        else user.role.role_name if user.role else None
+    )
     is_owner = role_name == "Owner"
     if is_owner:
         ensure_platform_owner_active(user)
@@ -57,6 +64,8 @@ def get_protected_upload(
 
     normalized_relative = Path(file_path).as_posix()
     if normalized_relative.startswith("avatars/"):
+        if is_local:
+            _deny_unknown_file()
         path = resolve_upload_file(file_path)
         if path is None:
             _deny_unknown_file()
@@ -68,7 +77,11 @@ def get_protected_upload(
                 detail="The profile feature is not enabled for this customer",
             )
         avatar_url = f"/uploads/{normalized_relative}"
-        owners = db.query(User).filter(User.profile_picture == avatar_url).all()
+        owners = (
+            db.query(models.User)
+            .filter(models.User.profile_picture == avatar_url)
+            .all()
+        )
         if not owners:
             _deny_unknown_file()
         is_owner_avatar = any(
@@ -101,16 +114,16 @@ def get_protected_upload(
                 status_code=403,
                 detail="The alerts or analytics feature is not enabled for this customer",
             )
-        event_query = db.query(AIEvent).filter(
-            AIEvent.screenshot_path == str(path)
+        event_query = db.query(models.AIEvent).filter(
+            models.AIEvent.screenshot_path == str(path)
         )
         if not is_owner:
             event_query = event_query.filter(
                 tenant_camera_child_filter(
-                    AIEvent,
+                    models.AIEvent,
                     db,
                     tenant_id,
-                    actor_column=AIEvent.detected_by,
+                    actor_column=models.AIEvent.detected_by,
                 )
             )
         events = event_query.all()
@@ -118,8 +131,8 @@ def get_protected_upload(
             _deny_unknown_file()
         camera_ids = {event.camera_id for event in events if event.camera_id}
         cameras = (
-            db.query(Camera)
-            .filter(Camera.camera_id.in_(camera_ids))
+            db.query(models.Camera)
+            .filter(models.Camera.camera_id.in_(camera_ids))
             .all()
             if camera_ids
             else []
@@ -134,14 +147,16 @@ def get_protected_upload(
                 status_code=403,
                 detail="The cameras feature is not enabled for this customer",
             )
-        camera_query = db.query(Camera).filter(Camera.camera_type == "UPLOAD")
+        camera_query = db.query(models.Camera).filter(
+            models.Camera.camera_type == "UPLOAD"
+        )
         if not is_owner:
             camera_query = camera_query.filter(
                 tenant_owner_filter(
-                    Camera,
+                    models.Camera,
                     db,
                     tenant_id,
-                    Camera.owner_id,
+                    models.Camera.owner_id,
                 )
             )
         cameras = camera_query.all()

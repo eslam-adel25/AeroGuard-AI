@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import cv2
 import asyncio
 import time
@@ -13,13 +15,7 @@ from ultralytics import YOLO
 from ultralytics.nn import tasks as ultralytics_tasks
 from sqlalchemy.orm import Session
 from ..database.session import SessionLocal
-from ..models.models import (
-    Detection,
-    Camera,
-    RestrictedZone,
-    SystemSettings,
-    UserSettings,
-)
+from ..models.runtime_models import models_for_session
 from ..repositories.detection_repository import DetectionRepository
 from ..services.decision_engine import DecisionEngine
 from ..services.camera_status import (
@@ -41,6 +37,7 @@ from ..websocket.manager import manager
 from .identity import PersonIdentityRegistry
 from .tracker import TrackerManager
 from ..services.ai_service import AIService
+from ..services.local_runtime_notifications import LocalRuntimeNotification
 from .ownership_config import (
     OWNERSHIP_ASSIGNMENT_REQUIRED_FRAMES,
     OWNERSHIP_LOSS_REQUIRED_FRAMES,
@@ -89,6 +86,7 @@ def build_detection_record(
     confidence,
     status=None,
     customer_profile_id=None,
+    detection_model=None,
 ):
     priority = "Medium"
     is_violation = False
@@ -103,7 +101,11 @@ def build_detection_record(
         is_violation = True
         violation_type = "WARNING"
 
-    return Detection(
+    if detection_model is None:
+        from ..models.models import Detection
+
+        detection_model = Detection
+    return detection_model(
         camera_id=camera_id,
         owner_id=owner_id,
         customer_profile_id=customer_profile_id,
@@ -344,6 +346,10 @@ class AIProcessor:
         self._deleted_tripwire_zones = set()
         self._settings_by_owner = {}
         self._settings_lock = threading.Lock()
+        self._session_factory = SessionLocal
+
+    def set_session_factory(self, session_factory) -> None:
+        self._session_factory = session_factory
 
     def _load_fire_smoke_model(self):
         """Load the optional specialist model without blocking general detection."""
@@ -700,6 +706,7 @@ class AIProcessor:
             confidence=confidence,
             status=status,
             customer_profile_id=customer_profile_id,
+            detection_model=models_for_session(db_session).Detection,
         )
         return repo.save_detection(detection)
 
@@ -1980,7 +1987,18 @@ class AIProcessor:
         camera_tenant_id = None
         camera_record_tenant_id = None
         try:
-            local_db = db if db is not None else SessionLocal()
+            local_db = (
+                db
+                if db is not None
+                else getattr(self, "_session_factory", SessionLocal)()
+            )
+            models = models_for_session(local_db)
+            Camera = models.Camera
+            RestrictedZone = models.RestrictedZone
+            UserSettings = models.UserSettings
+            SystemSettings = models.SystemSettings
+            local_runtime_identity = None
+            local_runtime_next_check = 0.0
             if self._camera_stop_requested(camera_id_str):
                 return
             self._initialize_camera_runtime_state(camera_id_str)
@@ -2009,6 +2027,41 @@ class AIProcessor:
                     camera_id,
                 )
                 return
+            if getattr(local_db, "info", {}).get("aeroguard_runtime_profile") == "local":
+                from ..services.local_entitlement import (
+                    camera_is_quota_eligible,
+                    require_feature,
+                )
+                from fastapi import HTTPException
+
+                owner = (
+                    local_db.query(models.User)
+                    .filter(models.User.user_id == camera_owner_id)
+                    .first()
+                )
+                identity = {
+                    "user_id": str(camera_owner_id),
+                    "role": getattr(owner, "local_role", None),
+                    "customer_profile_id": str(camera_tenant_id),
+                }
+                local_runtime_identity = identity
+                try:
+                    require_feature(local_db, identity, "cameras")
+                    if not camera_is_quota_eligible(
+                        local_db,
+                        str(camera_tenant_id),
+                        camera_id_str,
+                    ):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Camera is outside the active license quota",
+                        )
+                except HTTPException:
+                    logger.warning(
+                        "Camera %s is not licensed for Local AI processing",
+                        camera_id,
+                    )
+                    return
             await manager.broadcast({
                 "event": "camera_status",
                 "data": {
@@ -2255,6 +2308,25 @@ class AIProcessor:
                 if self._camera_stop_requested(camera_id_str):
                     print(f"📌 [{camera_id}] stop signal received")
                     break
+                if (
+                    local_runtime_identity is not None
+                    and time.monotonic() >= local_runtime_next_check
+                ):
+                    try:
+                        from ..services.local_entitlement import require_feature
+
+                        require_feature(
+                            local_db,
+                            local_runtime_identity,
+                            "cameras",
+                        )
+                    except HTTPException:
+                        logger.warning(
+                            "Local license policy changed; stopping camera %s",
+                            camera_id,
+                        )
+                        break
+                    local_runtime_next_check = time.monotonic() + 30.0
 
                 frame_result = await asyncio.to_thread(
                     capture_reader.wait_for_frame,
@@ -3308,7 +3380,9 @@ class AIProcessor:
             cleanup_db = local_db
             if cleanup_db is None and own_db:
                 try:
-                    cleanup_db = SessionLocal()
+                    cleanup_db = getattr(
+                        self, "_session_factory", SessionLocal
+                    )()
                 except Exception as exc:
                     print(f"⚠️ [{camera_id}] cleanup database session unavailable: {type(exc).__name__}: {exc}")
             try:
@@ -3354,6 +3428,27 @@ class AIProcessor:
                 or camera_key in self._starting_cameras
             ):
                 self._stop_flags[camera_key] = True
+
+    def handle_local_runtime_notification(
+        self,
+        notification: LocalRuntimeNotification,
+    ) -> None:
+        if notification.camera_id is not None:
+            self.stop_camera(notification.camera_id)
+            return
+        if notification.camera_ids:
+            for camera_id in notification.camera_ids:
+                self.stop_camera(camera_id)
+            return
+        if notification.feature_key not in {None, "cameras"}:
+            return
+        with self._active_camera_lock:
+            camera_ids = list(
+                getattr(self, "_active_cameras", set())
+                | getattr(self, "_starting_cameras", set())
+            )
+        for camera_id in camera_ids:
+            self.stop_camera(camera_id)
 
     def stop_all_other_cameras(self, keep_camera_id):
         current_key = str(keep_camera_id)

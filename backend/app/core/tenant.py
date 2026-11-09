@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 from uuid import UUID
 
@@ -6,14 +8,26 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..database.session import get_db
-from ..models.models import Camera, CustomerProfile, Role, User
+from ..models.runtime_models import models_for_session
 from .auth_middleware import get_resource_user, is_admin_role
 
 logger = logging.getLogger(__name__)
 PLATFORM_TENANT_SCOPE = "*"
 
 
-def customer_profile_for_user(user: User) -> CustomerProfile | None:
+def customer_profile_for_user(user):
+    if hasattr(user, "local_role"):
+        if user.local_role not in {"Admin", "Administrator", "Officer"}:
+            return None
+        profile = user.customer_profile
+        if (
+            profile is None
+            or profile.account_status != "ACTIVE"
+            or profile.workflow_status != "PLATFORM_CUSTOMER"
+        ):
+            return None
+        return profile
+
     role_name = user.role.role_name if user.role else None
     if role_name == "Owner":
         return None
@@ -29,6 +43,7 @@ def customer_profile_for_user(user: User) -> CustomerProfile | None:
             and member_profile.customer_profile_id
             != primary_profile.customer_profile_id
         ):
+            models = models_for_session(db)
             logger.error(
                 "Admin tenant membership conflicts with primary profile for user %s",
                 user.user_id,
@@ -69,34 +84,47 @@ async def require_tenant_context(
 
 
 def tenant_member_user_ids(db: Session, tenant_id: UUID | str):
+    models = models_for_session(db)
     if str(tenant_id) == PLATFORM_TENANT_SCOPE:
-        return db.query(User.user_id)
+        return db.query(models.User.user_id)
+    if db.info.get("aeroguard_runtime_profile") == "local":
+        return db.query(models.User.user_id).filter(
+            models.User.customer_profile_id == tenant_id,
+            models.User.account_status == "ACTIVE",
+            models.User.is_verified.is_(True),
+        )
     profile_owner = (
-        db.query(CustomerProfile.customer_profile_id)
+        db.query(models.CustomerProfile.customer_profile_id)
         .filter(
-            CustomerProfile.customer_profile_id == tenant_id,
-            CustomerProfile.user_id == User.user_id,
+            models.CustomerProfile.customer_profile_id == tenant_id,
+            models.CustomerProfile.user_id == models.User.user_id,
         )
         .exists()
     )
-    return db.query(User.user_id).filter(
+    return db.query(models.User.user_id).filter(
         or_(
-            User.customer_profile_id == tenant_id,
-            and_(User.role.has(Role.role_name.in_(["Admin", "Administrator"])), profile_owner),
+            models.User.customer_profile_id == tenant_id,
+            and_(
+                models.User.role.has(
+                    models.Role.role_name.in_(["Admin", "Administrator"])
+                ),
+                profile_owner,
+            ),
         )
     )
 
 
 def tenant_camera_ids(db: Session, tenant_id: UUID | str):
+    models = models_for_session(db)
     if str(tenant_id) == PLATFORM_TENANT_SCOPE:
-        return db.query(Camera.camera_id)
+        return db.query(models.Camera.camera_id)
     member_ids = tenant_member_user_ids(db, tenant_id)
-    return db.query(Camera.camera_id).filter(
+    return db.query(models.Camera.camera_id).filter(
         or_(
-            Camera.customer_profile_id == tenant_id,
+            models.Camera.customer_profile_id == tenant_id,
             and_(
-                Camera.customer_profile_id.is_(None),
-                Camera.owner_id.in_(member_ids),
+                models.Camera.customer_profile_id.is_(None),
+                models.Camera.owner_id.in_(member_ids),
             ),
         )
     )
@@ -158,8 +186,8 @@ def require_tenant_profile(
         )
     tenant_id = tenant_id_from_identity(identity)
     profile = (
-        db.query(CustomerProfile)
-        .filter(CustomerProfile.customer_profile_id == tenant_id)
+        db.query(models.CustomerProfile)
+        .filter(models.CustomerProfile.customer_profile_id == tenant_id)
         .first()
     )
     if profile is None:

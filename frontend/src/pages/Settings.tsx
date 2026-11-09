@@ -93,6 +93,12 @@ const Settings = () => {
   const [config, setConfig] = useState<ISystemSettings>(DEFAULT_SETTINGS);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [licenseStatus, setLicenseStatus] =
+    useState<DesktopLicenseStatus | null>(null);
+  const [isLicenseSyncing, setIsLicenseSyncing] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<DesktopUpdateProgress | null>(null);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -107,6 +113,82 @@ const Settings = () => {
     };
     fetchSettings();
   }, []);
+
+  useEffect(() => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    bridge
+      .getLicenseStatus()
+      .then(setLicenseStatus)
+      .catch(() => setLicenseStatus({ status: "UNKNOWN" }));
+  }, []);
+
+  useEffect(() => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    const unsubscribe = bridge.onUpdateProgress(setUpdateProgress);
+    bridge.getUpdateStatus()
+      .then(setUpdateStatus)
+      .catch(() => setUpdateStatus(null));
+    return unsubscribe;
+  }, []);
+
+  const handleUpdateCheck = async () => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    setIsCheckingUpdate(true);
+    try {
+      setUpdateStatus(await bridge.checkForUpdate());
+    } catch (error) {
+      setUpdateStatus((current) => ({
+        state: "FAILED",
+        version: current?.version || "unknown",
+        error: error instanceof Error ? error.message : "UPDATE_CHECK_FAILED",
+      }));
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
+
+  const handleUpdateDownload = async () => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    setUpdateStatus((current) =>
+      current ? { ...current, state: "DOWNLOADING" } : current,
+    );
+    try {
+      setUpdateStatus(await bridge.downloadUpdate());
+    } catch {
+      setUpdateStatus((current) => ({
+        state: "FAILED",
+        version: current?.version || "unknown",
+        error: "UPDATE_DOWNLOAD_FAILED",
+      }));
+    }
+  };
+
+  const handleLicenseSync = async () => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    setIsLicenseSyncing(true);
+    try {
+      setLicenseStatus(await bridge.syncLicense());
+      toast.success(
+        t("common.success"),
+        t("settings.licenseSyncSuccess"),
+      );
+    } catch {
+      try {
+        setLicenseStatus(await bridge.getLicenseStatus());
+      } catch {
+        setLicenseStatus((current) =>
+          current ? { ...current, sync_error: "LICENSE_SYNC_FAILED" } : current,
+        );
+      }
+    } finally {
+      setIsLicenseSyncing(false);
+    }
+  };
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -276,6 +358,226 @@ const Settings = () => {
               </span>
             </div>
           </section>
+
+          {window.aeroguardDesktop && (
+            <section className="bg-[#11131a] border border-[#1e212b] rounded-xl p-6">
+              <div className="flex items-center justify-between mb-5">
+                <div className="flex items-center gap-2">
+                  <Shield className="text-blue-500" size={18} />
+                  <h3 className="text-sm font-bold uppercase tracking-wider">
+                    {t("settings.licenseTitle")}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLicenseSync}
+                  disabled={isLicenseSyncing}
+                  className="px-3 py-2 rounded-lg bg-[#0d0e14] border border-[#1e212b] text-xs font-bold text-blue-400 flex items-center gap-2 hover:bg-[#1a1c26] disabled:opacity-50"
+                >
+                  <RotateCcw
+                    size={14}
+                    className={isLicenseSyncing ? "animate-spin" : ""}
+                  />
+                  {t("settings.synchronizeLicense")}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <div className="text-gray-500 mb-1">
+                    {t("settings.licenseStatus")}
+                  </div>
+                  <div className="font-semibold">
+                    {licenseStatus
+                      ? t(
+                          `settings.licenseStates.${licenseStatus.status}`,
+                          { defaultValue: licenseStatus.status },
+                        )
+                      : t("common.loading")}
+                  </div>
+                </div>
+                {licenseStatus?.customer_profile_id && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licenseAccount")}
+                    </div>
+                    <div className="font-semibold break-all">
+                      {licenseStatus.customer_profile_id}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.subscription_status && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.subscriptionStatus")}
+                    </div>
+                    <div className="font-semibold">
+                      {licenseStatus.subscription_status}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.expires_at && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licenseExpires")}
+                    </div>
+                    <div className="font-semibold">
+                      {new Date(licenseStatus.expires_at).toLocaleString()}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.last_synchronized_at && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licenseLastSync")}
+                    </div>
+                    <div className="font-semibold">
+                      {new Date(
+                        licenseStatus.last_synchronized_at,
+                      ).toLocaleString()}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.policy_status && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licensePolicy")}
+                    </div>
+                    <div className="font-semibold">
+                      {t(
+                        `settings.licenseStates.${licenseStatus.policy_status}`,
+                        { defaultValue: licenseStatus.policy_status },
+                      )}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.next_check_due_at && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licenseNextCheck")}
+                    </div>
+                    <div className="font-semibold">
+                      {new Date(
+                        licenseStatus.next_check_due_at,
+                      ).toLocaleString()}
+                    </div>
+                  </div>
+                )}
+                {licenseStatus?.grace_deadline_at && (
+                  <div>
+                    <div className="text-gray-500 mb-1">
+                      {t("settings.licenseGraceUntil")}
+                    </div>
+                    <div className="font-semibold">
+                      {new Date(
+                        licenseStatus.grace_deadline_at,
+                      ).toLocaleString()}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="text-gray-500 mb-1">
+                    {t("settings.licenseQuotas")}
+                  </div>
+                  <div className="font-semibold">
+                    {t("settings.licenseCameras")}:{" "}
+                    {licenseStatus?.camera_quota ?? "—"} ·{" "}
+                    {t("settings.licenseDevices")}:{" "}
+                    {licenseStatus?.device_quota ?? "—"}
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <div className="text-gray-500 mb-1">
+                    {t("settings.licenseFeatures")}
+                  </div>
+                  <div className="font-semibold">
+                    {licenseStatus?.features?.length
+                      ? licenseStatus.features.join(", ")
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+              {licenseStatus?.sync_error && (
+                <p role="status" className="mt-4 text-xs text-amber-400">
+                  {t(
+                    `settings.licenseStates.${licenseStatus.sync_error}`,
+                    { defaultValue: t("settings.licenseSyncFailed") },
+                  )}
+                </p>
+              )}
+            </section>
+          )}
+
+          {window.aeroguardDesktop && (
+            <section className="bg-[#11131a] border border-[#1e212b] rounded-xl p-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wider">
+                    {t("settings.updateTitle")}
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {t("settings.updateVersion", {
+                      version: updateStatus?.version || "...",
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleUpdateCheck}
+                  disabled={isCheckingUpdate}
+                  className="px-3 py-2 rounded-lg bg-[#0d0e14] border border-[#1e212b] text-xs font-bold text-blue-400 disabled:opacity-50"
+                >
+                  {isCheckingUpdate ? t("common.loading") : t("settings.checkForUpdates")}
+                </button>
+              </div>
+              <div className="text-xs text-gray-300">
+                {t("settings.updateState")}: {updateStatus?.state || "IDLE"}
+                {updateStatus?.availableVersion && (
+                  <span className="ml-2 text-blue-400">
+                    {updateStatus.availableVersion}
+                  </span>
+                )}
+              </div>
+              {updateStatus?.state === "UPDATE_AVAILABLE" && (
+                <button
+                  type="button"
+                  onClick={handleUpdateDownload}
+                  className="mt-3 px-3 py-2 rounded-lg bg-blue-600 text-xs font-bold"
+                >
+                  {t("settings.downloadUpdate")}
+                </button>
+              )}
+              {updateStatus?.state === "DOWNLOADING" && updateProgress && (
+                <div className="mt-3" role="status">
+                  <div className="mb-1 text-xs text-gray-400">
+                    {t("settings.downloadProgress", { percent: updateProgress.percent })}
+                  </div>
+                  <div className="h-2 overflow-hidden rounded bg-[#0d0e14]">
+                    <div
+                      className="h-full bg-blue-500 transition-all"
+                      style={{ width: `${updateProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {updateStatus?.state === "STAGED" && (
+                <p role="status" className="mt-3 text-xs text-amber-400">
+                  {t("settings.installationBlocked")}
+                </p>
+              )}
+              {updateStatus?.releaseNotes && (
+                <p className="mt-3 text-xs text-gray-400">
+                  {updateStatus.releaseNotes}
+                </p>
+              )}
+              {updateStatus?.error && (
+                <p className="mt-3 text-xs text-amber-400">
+                  {t(`settings.updateErrors.${updateStatus.error}`, {
+                    defaultValue: updateStatus.error,
+                  })}
+                </p>
+              )}
+            </section>
+          )}
 
           {/* Notification Engine */}
           <section className="bg-[#11131a] border border-[#1e212b] rounded-xl p-6">

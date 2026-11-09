@@ -2,6 +2,7 @@ from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List
 from uuid import UUID
 from datetime import date, datetime
+from decimal import Decimal
 
 
 class ORMBaseModel(BaseModel):
@@ -28,6 +29,8 @@ class CameraResponse(CameraCreate):
     camera_id: UUID
     status: str
     created_at: datetime
+    quota_eligible: Optional[bool] = None
+    quota_status: Optional[str] = None
 
 
 # ==========================================
@@ -61,6 +64,110 @@ class TokenResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class DesktopAuthorizationRequest(BaseModel):
+    client_id: str = Field(min_length=1, max_length=64)
+    redirect_uri: str = Field(min_length=1, max_length=512)
+    state: str = Field(min_length=43, max_length=128)
+    code_challenge: str = Field(min_length=43, max_length=128)
+    code_challenge_method: str
+    device_public_jwk: dict
+    display_name: str = Field(min_length=1, max_length=120)
+    platform: str = Field(min_length=1, max_length=32)
+    app_version: str = Field(min_length=1, max_length=64)
+
+
+class DesktopAuthorizationResponse(BaseModel):
+    redirect_uri: str
+
+
+class DesktopTokenRequest(BaseModel):
+    grant_type: str
+    client_id: str
+    code: str = Field(min_length=20, max_length=512)
+    redirect_uri: str = Field(min_length=1, max_length=512)
+    code_verifier: str = Field(min_length=43, max_length=128)
+    state: str = Field(min_length=43, max_length=128)
+
+
+class DesktopRefreshRequest(BaseModel):
+    grant_type: str
+    client_id: str
+    refresh_token: str = Field(min_length=32, max_length=512)
+
+
+class DesktopLocalTicketRequest(BaseModel):
+    device_id: UUID
+
+
+class DesktopLocalExchangeRequest(BaseModel):
+    ticket: str = Field(min_length=32, max_length=512)
+    proof: str = Field(min_length=20, max_length=16384)
+
+
+class DesktopTokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+    refresh_token: str
+    expires_in: int
+    device: Optional[dict] = None
+
+
+class DesktopLocalTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
+
+
+class LocalIdentityAssertionResponse(BaseModel):
+    assertion: str
+
+
+class DeviceRevocationRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class CentralDeviceResponse(ORMBaseModel):
+    device_id: UUID
+    display_name: str
+    platform: str
+    app_version: str
+    status: str
+    created_at: datetime
+    last_seen_at: datetime
+    revoked_at: Optional[datetime] = None
+    revocation_reason: Optional[str] = None
+
+
+class CustomerDevicesResponse(BaseModel):
+    items: List[CentralDeviceResponse]
+    effective_device_limit: Optional[int] = None
+    active_device_count: int
+
+
+class OwnerDeviceResponse(CentralDeviceResponse):
+    user_id: UUID
+    customer_profile_id: UUID
+    thumbprint: str
+
+
+class DeviceAuditResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    event_type: str
+    details: dict
+    created_at: datetime
+
+
+class LocalDesktopExchangeRequest(BaseModel):
+    ticket: str = Field(min_length=32, max_length=512)
+    proof: str = Field(min_length=20, max_length=16384)
+
+
+class LocalDesktopExchangeResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: dict
 
 
 class ResendVerificationRequest(BaseModel):
@@ -128,6 +235,9 @@ class OwnerCustomerDetails(OwnerCustomerSummary):
     password: str
     max_camera_count: Optional[int] = None
     owner_notes: Optional[str] = None
+    rejection_message: Optional[str] = None
+    rejected_at: Optional[datetime] = None
+    rejected_by_user_id: Optional[UUID] = None
 
 
 class OwnerCustomerConfigurationUpdate(BaseModel):
@@ -143,6 +253,220 @@ class OwnerCustomerActivation(BaseModel):
 
     class Config:
         extra = "forbid"
+
+
+class OwnerCustomerRejection(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+
+    class Config:
+        extra = "forbid"
+
+
+class OwnerCustomerPermissions(BaseModel):
+    all_features: bool
+    feature_keys: List[str]
+    available_feature_keys: List[str] = Field(default_factory=list)
+
+
+class OwnerCustomerAllFeaturesUpdate(BaseModel):
+    all_features: bool
+
+    class Config:
+        extra = "forbid"
+
+
+class OwnerCustomerFeatureUpdate(BaseModel):
+    is_allowed: bool
+
+    class Config:
+        extra = "forbid"
+
+
+class CustomerPortalAccount(BaseModel):
+    customer_profile_id: UUID
+    full_name: str
+    email: str
+    is_verified: bool
+    workflow_status: str
+    account_status: str
+    rejection_message: Optional[str] = None
+    subscription: Optional["CustomerPortalSubscription"] = None
+    subscriptions: List["CustomerPortalSubscription"] = Field(default_factory=list)
+    payments: List["CustomerPortalPayment"] = Field(default_factory=list)
+
+
+class SubscriptionPlanCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    currency: str = Field(min_length=3, max_length=3)
+    billing_interval: str
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    pricing_basis: str
+    included_camera_count: Optional[int] = Field(default=None, ge=0)
+    max_camera_count: Optional[int] = Field(default=None, ge=0)
+    max_device_count: Optional[int] = Field(default=None, ge=0)
+    feature_keys: List[str]
+    is_enabled: bool = True
+
+
+class SubscriptionPlanUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    currency: Optional[str] = Field(default=None, min_length=3, max_length=3)
+    billing_interval: Optional[str] = None
+    price: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    pricing_basis: Optional[str] = None
+    included_camera_count: Optional[int] = Field(default=None, ge=0)
+    max_camera_count: Optional[int] = Field(default=None, ge=0)
+    max_device_count: Optional[int] = Field(default=None, ge=0)
+    feature_keys: Optional[List[str]] = None
+    is_enabled: Optional[bool] = None
+
+
+class SubscriptionPlanResponse(ORMBaseModel):
+    plan_id: UUID
+    name: str
+    description: Optional[str] = None
+    currency: str
+    billing_interval: str
+    price: Decimal
+    pricing_basis: str
+    included_camera_count: Optional[int] = None
+    max_camera_count: Optional[int] = None
+    max_device_count: Optional[int] = None
+    feature_keys: List[str]
+    is_enabled: bool
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+class CustomerSubscriptionResponse(ORMBaseModel):
+    subscription_id: UUID
+    customer_profile_id: UUID
+    plan_id: UUID
+    status: str
+    price_snapshot: Decimal
+    currency_snapshot: str
+    billing_interval_snapshot: str
+    pricing_basis_snapshot: str
+    max_camera_count: Optional[int] = None
+    max_device_count: Optional[int] = None
+    feature_keys: List[str]
+    start_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    renewal_at: Optional[datetime] = None
+    supersedes_subscription_id: Optional[UUID] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+class CustomerEntitlementResponse(BaseModel):
+    license_id: UUID
+    customer_profile_id: UUID
+    subscription_id: UUID
+    status: str
+    valid_from: datetime
+    valid_until: Optional[datetime] = None
+    max_camera_count: Optional[int] = None
+    max_device_count: Optional[int] = None
+    feature_keys: List[str]
+    effective_feature_keys: List[str]
+    entitlement_version: int
+
+
+class SubscriptionPaymentResponse(ORMBaseModel):
+    payment_id: UUID
+    subscription_id: UUID
+    status: str
+    amount: Decimal
+    currency: str
+    external_reference: str
+    customer_note: Optional[str] = None
+    decision_note: Optional[str] = None
+    submitted_at: datetime
+    decided_at: Optional[datetime] = None
+
+
+class SubscriptionPaymentSubmit(BaseModel):
+    external_reference: str = Field(min_length=1, max_length=255)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    customer_note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SubscriptionPaymentDecision(BaseModel):
+    decision_note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SubscriptionAssign(BaseModel):
+    plan_id: UUID
+
+
+class SubscriptionStatusUpdate(BaseModel):
+    status: str
+    decision_note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SigningKeyRotateRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class SigningKeyRevokeRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class SigningKeyResponse(ORMBaseModel):
+    signing_key_id: UUID
+    kid: str
+    issuer: str
+    algorithm: str
+    public_jwk: dict
+    thumbprint: str
+    status: str
+    replaces_key_id: Optional[UUID] = None
+    created_by_user_id: UUID
+    activated_by_user_id: Optional[UUID] = None
+    retired_by_user_id: Optional[UUID] = None
+    revoked_by_user_id: Optional[UUID] = None
+    revocation_reason: Optional[str] = None
+    created_at: datetime
+    activated_at: Optional[datetime] = None
+    retired_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+
+
+class CustomerPortalSubscription(BaseModel):
+    subscription_id: UUID
+    plan_name: str
+    status: str
+    price: Decimal
+    currency: str
+    billing_interval: str
+    max_camera_count: Optional[int] = None
+    max_device_count: Optional[int] = None
+    feature_keys: List[str]
+    effective_feature_keys: List[str] = Field(default_factory=list)
+    start_at: Optional[datetime] = None
+    end_at: Optional[datetime] = None
+    renewal_at: Optional[datetime] = None
+    license_status: Optional[str] = None
+    entitlement_version: Optional[int] = None
+
+
+class CustomerPortalPayment(BaseModel):
+    payment_id: UUID
+    subscription_id: UUID
+    status: str
+    amount: Decimal
+    currency: str
+    external_reference: str
+    customer_note: Optional[str] = None
+    decision_note: Optional[str] = None
+    submitted_at: datetime
+    decided_at: Optional[datetime] = None
+
+
+if hasattr(CustomerPortalAccount, "model_rebuild"):
+    CustomerPortalAccount.model_rebuild()
 
 
 # ==========================================

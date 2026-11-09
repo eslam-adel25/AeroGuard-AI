@@ -94,3 +94,16 @@ backend/models/fire-smoke-yolov8n.pt
 # Documentation Archive
 # ==========================
 DC/
+
+
+# ==========================
+# Generated Release Artifacts
+# ==========================
+frontend/release/
+
+# ==========================
+# AI Model Weights
+# ==========================
+*.pt
+*.pth
+*.onnx

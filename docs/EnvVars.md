@@ -14,6 +14,9 @@ The backend reads several environment variables from the runtime environment or 
 | SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / EMAIL_FROM | SMTP configuration for verification email delivery | Configure when verification is enabled; missing SMTP may log verification content.              |
 | FRONTEND_BASE                                              | Frontend URL used in verification links            | Set to the deployed HTTPS frontend URL.                                                          |
 | HOST / PORT                                                | Host and port for the backend entrypoint           | Used when running backend/app/main.py directly.                                                  |
+| AEROGUARD_CENTRAL_ORIGIN                                   | Trusted Central HTTPS origin for Desktop OAuth     | Public origin only; must match Central's OAuth issuer. Electron falls back to the configured portal origin. Never place credentials or private keys here. |
+| AEROGUARD_LOCAL_DATABASE_URL                               | Windows Desktop Local database URL                 | Required by the Desktop runtime; PostgreSQL URLs must target loopback (`127.0.0.1`, `::1`, or `localhost`) and cannot target Legacy or Central.                  |
+| AEROGUARD_DATA_DIR                                          | Windows Desktop customer-data root                 | Defaults to `%LOCALAPPDATA%\\AeroGuard`; override only with a customer-local directory outside the installation. |
 | VITE_API_BASE_URL                                          | Frontend API base URL                              | Build-time setting; defaults to `/api/v1` for same-origin hosting.                               |
 | VITE_WS_BASE_URL                                           | Frontend WebSocket base URL                        | Build-time setting; defaults to the current origin; use `wss://` in production if separate.      |
 

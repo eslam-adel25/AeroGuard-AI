@@ -14,6 +14,7 @@ const MAX_RECONNECT_DELAY_MS = 30000;
 const MAX_PENDING_MSE_CHUNKS = 24;
 const MSE_CODECS =
   "avc1.640029,avc1.64002A,avc1.640033,mp4a.40.2,mp4a.40.5,flac,opus";
+const WEBRTC_ENABLED = false;
 
 function getGo2rtcBaseUrl() {
   const configured = import.meta.env.VITE_GO2RTC_BASE_URL as
@@ -162,7 +163,11 @@ export function useGo2rtcLiveStream(
         hasReceivedTrack = false;
         closePeerConnection();
         closeMse();
-        startWebRtc();
+        if (WEBRTC_ENABLED) {
+          startWebRtc();
+        } else {
+          startMseFallback();
+        }
       }, delay);
     };
 
