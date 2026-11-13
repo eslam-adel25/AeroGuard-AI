@@ -1,16 +1,17 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:desktop": "tsc -b && vite build --mode desktop",
     "lint": "eslint .",
     "preview": "vite preview",
-    "electron:dev": "electron .",
-    "dist:win:dir": "npm run build && electron-builder --config electron-builder.config.cjs --dir --win --x64",
-    "dist:win": "npm run build && electron-builder --config electron-builder.config.cjs --win nsis --x64"
+    "electron:dev": "node electron/dev.cjs",
+    "dist:win:dir": "npm run build:desktop && electron-builder --config electron-builder.config.cjs --dir --win --x64",
+    "dist:win": "npm run build:desktop && electron-builder --config electron-builder.config.cjs --win nsis --x64"
   },
   "dependencies": {
     "axios": "^1.18.1",

@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from sqlalchemy import func
+from sqlalchemy import func, text
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -62,7 +62,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 def _routers_for_profile(profile: RuntimeProfile):
     if profile is RuntimeProfile.CENTRAL:
-        from .api.v1 import auth, desktop, owner, portal, signing, users
+        from .api.v1 import auth, desktop, owner, portal, signing, updates, users
 
         return (
             (auth.router, "/api/v1"),
@@ -71,6 +71,7 @@ def _routers_for_profile(profile: RuntimeProfile):
             (owner.router, "/api/v1"),
             (portal.router, "/api/v1"),
             (signing.router, "/api/v1"),
+            (updates.router, "/api/v1"),
         )
     if profile is RuntimeProfile.LOCAL:
         from .api.v1 import (
@@ -95,13 +96,15 @@ def _routers_for_profile(profile: RuntimeProfile):
             (uploads.router, ""),
         )
 
-    from .api.v1 import ai, auth, cameras, owner, portal, reports, settings, uploads, users, websocket_api
+    from .api.v1 import ai, auth, cameras, desktop, owner, portal, reports, settings, signing, uploads, users, websocket_api
 
     return (
         (auth.router, "/api/v1"),
+        (desktop.router, "/api/v1"),
         (users.router, "/api/v1"),
         (owner.router, "/api/v1"),
         (portal.router, "/api/v1"),
+        (signing.router, "/api/v1"),
         (cameras.router, "/api/v1"),
         (reports.router, "/api/v1"),
         (settings.router, "/api/v1"),
@@ -155,6 +158,12 @@ def _add_common_middleware(app: FastAPI, profile: RuntimeProfile) -> None:
 def _include_routers(app: FastAPI, routers) -> None:
     for router, prefix in routers:
         app.include_router(router, prefix=prefix)
+        router_endpoints = {
+            route.endpoint for route in getattr(router, "routes", []) if hasattr(route, "endpoint")
+        }
+        for route in app.router.routes:
+            if getattr(route, "endpoint", None) in router_endpoints:
+                route.original_router = router
 
 
 def _set_openapi_runtime_profile(app: FastAPI, profile: RuntimeProfile) -> None:
@@ -166,6 +175,53 @@ def _set_openapi_runtime_profile(app: FastAPI, profile: RuntimeProfile) -> None:
         return schema
 
     app.openapi = profile_openapi
+
+
+def _register_runtime_readiness(
+    app: FastAPI,
+    profile: RuntimeProfile,
+    database_engine,
+    routers,
+) -> None:
+    required_local_routes = {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/cameras/"),
+        ("GET", "/api/v1/license/status"),
+    }
+
+    @app.get("/health/ready", include_in_schema=False)
+    def runtime_readiness():
+        from .services.desktop_authority import (
+            DesktopAuthError,
+            central_origin,
+        )
+
+        with database_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        try:
+            central_identity_issuer = central_origin()
+        except DesktopAuthError:
+            central_identity_issuer = None
+
+        available_routes = {
+            (method, f"{prefix}{route.path}")
+            for router, prefix in routers
+            for route in router.routes
+            for method in (getattr(route, "methods", None) or ())
+        }
+        api_routes_ready = (
+            required_local_routes.issubset(available_routes)
+            if profile is RuntimeProfile.LOCAL
+            else any(path.startswith("/api/v1/") for _, path in available_routes)
+        )
+        return {
+            "status": "ok",
+            "runtime_profile": profile.value,
+            "database_name": database_engine.url.database,
+            "api_routes_ready": api_routes_ready,
+            "central_identity_issuer": central_identity_issuer,
+        }
 
 
 def _register_local_startup(app: FastAPI, session_factory, *, enabled: bool) -> None:
@@ -269,6 +325,7 @@ def _build_profile_app(
     app.dependency_overrides[get_db] = _session_dependency(session_factory)
     _add_common_middleware(app, profile)
     _include_routers(app, routers)
+    _register_runtime_readiness(app, profile, active_engine, routers)
     _set_openapi_runtime_profile(app, profile)
     _register_local_startup(
         app,
@@ -329,7 +386,9 @@ def create_legacy_compatibility_app(*, database_engine=None) -> FastAPI:
     app.state.owns_database_engine = False
     _add_common_middleware(app, profile)
     app.dependency_overrides[get_db] = _session_dependency(session_factory)
-    _include_routers(app, _routers_for_profile(profile))
+    routers = _routers_for_profile(profile)
+    _include_routers(app, routers)
+    _register_runtime_readiness(app, profile, active_engine, routers)
     _set_openapi_runtime_profile(app, profile)
 
     @app.on_event("startup")

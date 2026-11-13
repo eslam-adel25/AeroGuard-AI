@@ -16,22 +16,32 @@ const CONTACT_EXTERNAL_URLS = Object.freeze([
   "https://www.facebook.com/eslam20057",
 ]);
 
-function normalizePortalOrigin(value) {
+function normalizePortalOrigin(value, { allowLocalWebsiteHttp = false } = {}) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Error("Portal origin must be a valid HTTPS origin.");
+    throw new Error(
+      "Portal origin must be a valid HTTPS origin or the local Website development origin."
+    );
   }
+  const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const isLocalWebsiteHttp =
+    allowLocalWebsiteHttp &&
+    url.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "::1"].includes(hostname) &&
+    url.port === "5173";
   if (
-    url.protocol !== "https:" ||
+    (url.protocol !== "https:" && !isLocalWebsiteHttp) ||
     url.username ||
     url.password ||
     url.pathname !== "/" ||
     url.search ||
     url.hash
   ) {
-    throw new Error("Portal origin must be a valid HTTPS origin.");
+    throw new Error(
+      "Portal origin must be a valid HTTPS origin or the local Website development origin."
+    );
   }
   return url.origin;
 }
@@ -43,7 +53,9 @@ function getPortalOrigin({
 } = {}) {
   const developmentOrigin = env.AEROGUARD_DEV_PORTAL_ORIGIN?.trim();
   if (!isPackaged && developmentOrigin) {
-    return normalizePortalOrigin(developmentOrigin);
+    return normalizePortalOrigin(developmentOrigin, {
+      allowLocalWebsiteHttp: true,
+    });
   }
 
   const origin = normalizePortalOrigin(config.portalOrigin);
@@ -57,12 +69,76 @@ function getPortalOrigin({
   return origin;
 }
 
+function getDesktopUpdateConfig(options = {}) {
+  const config = options.config || releaseConfig;
+  const portalOrigin = getPortalOrigin(options);
+  const origin = config.updateOrigin == null
+    ? portalOrigin
+    : normalizePortalOrigin(config.updateOrigin);
+  const artifactOrigins = config.updateArtifactOrigins || [];
+  const signingKeys = config.updateSigningKeys || {};
+  const publisherThumbprint = config.updatePublisherThumbprint || null;
+  const channel = config.updateChannel || "stable";
+  if (!Array.isArray(artifactOrigins)) {
+    throw new Error("Desktop update artifact origins must be trusted HTTPS origins.");
+  }
+  for (const value of artifactOrigins) {
+    try {
+      if (normalizePortalOrigin(value) !== value) {
+        throw new Error();
+      }
+    } catch {
+      throw new Error("Desktop update artifact origins must be trusted HTTPS origins.");
+    }
+  }
+  if (!signingKeys || typeof signingKeys !== "object" || Array.isArray(signingKeys)) {
+    throw new Error("Desktop update signing keys are invalid.");
+  }
+  for (const [keyId, key] of Object.entries(signingKeys)) {
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(keyId) ||
+        typeof key !== "string" ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(key) ||
+        Buffer.from(key, "base64").toString("base64") !== key) {
+      throw new Error("Desktop update signing key configuration is invalid.");
+    }
+  }
+  if (publisherThumbprint !== null &&
+      (typeof publisherThumbprint !== "string" || !/^[A-F0-9]{40}$/i.test(publisherThumbprint))) {
+    throw new Error("Desktop update publisher thumbprint is invalid.");
+  }
+  if (!["stable", "beta", "internal"].includes(channel)) {
+    throw new Error("Desktop update channel is invalid.");
+  }
+  return {
+    origin,
+    artifactOrigins: [...new Set([origin, ...artifactOrigins])],
+    signingKeys: { ...signingKeys },
+    publisherThumbprint,
+    channel,
+  };
+}
+
 function getPortalUrl(route, options) {
   if (!Object.hasOwn(PORTAL_ROUTES, route)) {
     throw new Error("Portal route is not allowed.");
   }
   const pathname = PORTAL_ROUTES[route];
   return new URL(pathname, getPortalOrigin(options)).toString();
+}
+
+function createDesktopAuthorizationUrl(
+  { redirectUri, transaction, deviceJwk, appVersion },
+  options,
+) {
+  const url = new URL(getPortalUrl("desktopAuthorize", options));
+  url.searchParams.set("client_id", "aeroguard-desktop");
+  url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("state", transaction.state);
+  url.searchParams.set("code_challenge", transaction.challenge);
+  url.searchParams.set("code_challenge_method", transaction.method);
+  url.searchParams.set("device_public_jwk", JSON.stringify(deviceJwk));
+  url.searchParams.set("app_version", appVersion);
+  return url.toString();
 }
 
 function isAllowedPortalUrl(value, options) {
@@ -149,6 +225,8 @@ function installExternalNavigationHandlers(
 module.exports = {
   CONTACT_EXTERNAL_URLS,
   PORTAL_ROUTES,
+  createDesktopAuthorizationUrl,
+  getDesktopUpdateConfig,
   getPortalOrigin,
   getPortalUrl,
   installExternalNavigationHandlers,

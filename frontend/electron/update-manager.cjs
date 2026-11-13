@@ -8,13 +8,14 @@ const path = require("node:path");
 const { pipeline } = require("node:stream/promises");
 const { Transform } = require("node:stream");
 const { spawn } = require("node:child_process");
+const { once } = require("node:events");
 
 const UPDATE_SCHEMA_VERSION = 1;
 const PRODUCT_ID = "com.aeroguard.ai.desktop";
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 1024 * 1024 * 1024;
 const STATES = Object.freeze([
-  "IDLE", "CHECKING", "UPDATE_AVAILABLE", "DOWNLOADING", "VERIFYING",
+  "IDLE", "CHECKING", "UP_TO_DATE", "UPDATE_AVAILABLE", "DOWNLOADING", "VERIFYING",
   "STAGED", "INSTALLING", "RESTARTING", "HEALTH_CHECK", "COMPLETED",
   "ROLLING_BACK", "ROLLED_BACK", "FAILED",
 ]);
@@ -90,6 +91,7 @@ function validateManifest(manifest, {
   productId = PRODUCT_ID,
   channel = "stable",
   trustedOrigin,
+  trustedArtifactOrigins = [],
   trustedKeys,
   now = Date.now(),
 } = {}) {
@@ -135,7 +137,7 @@ function validateManifest(manifest, {
     "minimumSupportedVersion", "channel", "releaseTimestamp", "expiresAt",
     "artifactUrl", "artifactSha256", "artifactSize",
     "minimumLocalRuntimeVersion", "minimumLocalSchemaVersion", "releaseNotes",
-    "signature",
+    "mandatory", "signature",
   ]);
   if (Object.keys(manifest).some((field) => !allowedFields.has(field))) {
     throw new Error("Update manifest contains unsupported fields.");
@@ -155,8 +157,8 @@ function validateManifest(manifest, {
     throw new Error("Downgrade or same-version updates are not permitted.");
   }
   if (typeof manifest.minimumSupportedVersion !== "string" ||
-      compareVersions(currentVersion, manifest.minimumSupportedVersion) < 0) {
-    throw new Error("The current application is below the supported update floor.");
+      compareVersions(manifest.version, manifest.minimumSupportedVersion) < 0) {
+    throw new Error("The release is below the supported update floor.");
   }
   if (typeof manifest.minimumLocalRuntimeVersion !== "string" ||
       typeof manifest.minimumLocalSchemaVersion !== "string" ||
@@ -178,8 +180,15 @@ function validateManifest(manifest, {
       artifactUrl.password || artifactUrl.hash) {
     throw new Error("Update artifacts must use HTTPS without credentials.");
   }
-  if (trustedOrigin && artifactUrl.origin !== trustedOrigin) {
+  const allowedArtifactOrigins = new Set([
+    ...(trustedOrigin ? [trustedOrigin] : []),
+    ...trustedArtifactOrigins,
+  ]);
+  if (allowedArtifactOrigins.size && !allowedArtifactOrigins.has(artifactUrl.origin)) {
     throw new Error("Update artifact origin is not trusted.");
+  }
+  if (!allowedArtifactOrigins.size) {
+    throw new Error("Update artifact origin is not configured as trusted.");
   }
   const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
   if (typeof manifest.releaseTimestamp !== "string" ||
@@ -200,7 +209,34 @@ function validateManifest(manifest, {
        Buffer.byteLength(manifest.releaseNotes, "utf8") > 4096)) {
     throw new Error("Update release notes are invalid.");
   }
+  if (manifest.mandatory !== undefined && typeof manifest.mandatory !== "boolean") {
+    throw new Error("Update mandatory policy is invalid.");
+  }
   return { ...manifest, artifactUrl: artifactUrl.toString() };
+}
+
+function validatePolicy(policy) {
+  if (!policy || typeof policy !== "object" || Array.isArray(policy) ||
+      Object.keys(policy).length !== 5 ||
+      Object.keys(policy).some((key) => ![
+        "distributionEnabled",
+        "mandatory",
+        "autoDownload",
+        "minimumSupportedVersion",
+        "checkIntervalSeconds",
+      ].includes(key)) ||
+      typeof policy.distributionEnabled !== "boolean" ||
+      typeof policy.mandatory !== "boolean" ||
+      typeof policy.autoDownload !== "boolean" ||
+      !Number.isInteger(policy.checkIntervalSeconds) ||
+      policy.checkIntervalSeconds < 900 ||
+      policy.checkIntervalSeconds > 604800) {
+    throw new Error("Central update policy is invalid.");
+  }
+  if (policy.minimumSupportedVersion !== null) {
+    parseVersion(policy.minimumSupportedVersion);
+  }
+  return policy;
 }
 
 function requestStream(url, { maxBytes, timeoutMs = 30000, signal } = {}) {
@@ -273,12 +309,98 @@ async function defaultVerifyAuthenticode(filePath, expectedPublisher) {
   });
 }
 
+function powershellArgument(value) {
+  return Buffer.from(value, "utf8").toString("base64");
+}
+
+function rollbackInstallerScript({
+  installRoot,
+  backupRoot,
+  installerPath,
+  executablePath,
+  markerPath,
+  healthToken,
+  expectedVersion,
+}) {
+  const encoded = {
+    installRoot,
+    backupRoot,
+    installerPath,
+    executablePath,
+    markerPath,
+    healthToken,
+    expectedVersion,
+  };
+  const variableLines = Object.entries(encoded).map(([name, value]) =>
+    `$${name} = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${powershellArgument(value)}'))`,
+  );
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    ...variableLines,
+    "$installRoot = [IO.Path]::GetFullPath($installRoot)",
+    "$backupRoot = [IO.Path]::GetFullPath($backupRoot)",
+    "$executablePath = [IO.Path]::GetFullPath($executablePath)",
+    "$systemRoot = [IO.Path]::GetFullPath($env:SystemRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar",
+    "$installPrefix = $installRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar",
+    "if ([IO.Path]::GetPathRoot($installRoot) -eq $installRoot -or $installRoot.TrimEnd([IO.Path]::DirectorySeparatorChar).Equals($systemRoot.TrimEnd([IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase) -or $installRoot.StartsWith($systemRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe installation path' }",
+    "if (-not $executablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Executable is outside installation path' }",
+    "$partialBackupRoot = $backupRoot + '.partial'",
+    "function Restore-Previous {",
+    "  if (Test-Path -LiteralPath $backupRoot) {",
+    "    if (Test-Path -LiteralPath $installRoot) { Remove-Item -LiteralPath $installRoot -Recurse -Force }",
+    "    Move-Item -LiteralPath $backupRoot -Destination $installRoot",
+    "  }",
+    "  if (Test-Path -LiteralPath $executablePath) { Start-Process -FilePath $executablePath }",
+    "}",
+    "try {",
+    "  Copy-Item -LiteralPath $installRoot -Destination $partialBackupRoot -Recurse",
+    "  Move-Item -LiteralPath $partialBackupRoot -Destination $backupRoot",
+    "  $installer = Start-Process -FilePath $installerPath -Wait -PassThru",
+    "  if ($installer.ExitCode -ne 0) { Restore-Previous; exit 11 }",
+    "  $process = Start-Process -FilePath $executablePath -ArgumentList @('--aeroguard-update-health=' + $healthToken + ':' + $expectedVersion) -PassThru",
+    "  $deadline = [DateTime]::UtcNow.AddSeconds(120)",
+    "  while ([DateTime]::UtcNow -lt $deadline -and -not (Test-Path -LiteralPath $markerPath)) {",
+    "    if ($process.HasExited) { break }",
+    "    Start-Sleep -Seconds 1",
+    "  }",
+    "  if ((Test-Path -LiteralPath $markerPath) -and (Get-Content -LiteralPath $markerPath -Raw) -eq $healthToken) {",
+    "    Remove-Item -LiteralPath $markerPath -Force",
+    "    Remove-Item -LiteralPath $backupRoot -Recurse -Force",
+    "    exit 0",
+    "  }",
+    "  if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }",
+    "  Restore-Previous",
+    "  exit 12",
+    "} catch {",
+    "  Restore-Previous",
+    "  exit 13",
+    "} finally {",
+    "  if (Test-Path -LiteralPath $partialBackupRoot) { Remove-Item -LiteralPath $partialBackupRoot -Recurse -Force -ErrorAction SilentlyContinue }",
+    "  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+    "}",
+  ].join("\r\n");
+}
+
+async function directorySize(directory) {
+  let total = 0;
+  for (const entry of await fsp.readdir(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isFile()) {
+      total += (await fsp.stat(entryPath)).size;
+    } else if (entry.isDirectory()) {
+      total += await directorySize(entryPath);
+    }
+  }
+  return total;
+}
+
 function createUpdateManager({
   app,
   currentVersion,
   env = process.env,
   updateOrigin = null,
   trustedKeys = Object.freeze({}),
+  trustedArtifactOrigins = Object.freeze([]),
   trustedPublisherThumbprint = null,
   channel = "stable",
   platform = process.platform,
@@ -286,6 +408,7 @@ function createUpdateManager({
   verifyAuthenticode = defaultVerifyAuthenticode,
   fetchManifest = null,
   fetchArtifact = requestStream,
+  launchInstaller = null,
   onProgress = () => {},
   checkAvailableSpace = async (directory, requiredBytes) => {
     const stats = await fsp.statfs(directory);
@@ -305,6 +428,8 @@ function createUpdateManager({
   let state = { state: "IDLE", version: currentVersion, error: null };
   let downloadProgress = null;
   let availableManifest = null;
+  let stagedInstallerPath = null;
+  let updatePolicy = null;
   let operation = null;
   let abortController = null;
 
@@ -328,8 +453,20 @@ function createUpdateManager({
       version: currentVersion,
       availableVersion: state.availableVersion || null,
       releaseNotes: availableManifest?.releaseNotes || null,
+      mandatory: Boolean(availableManifest?.mandatory || updatePolicy?.mandatory),
+      autoDownload: Boolean(
+        availableManifest?.mandatory ||
+        updatePolicy?.mandatory ||
+        updatePolicy?.autoDownload !== false
+      ),
+      minimumSupportedVersion: updatePolicy?.minimumSupportedVersion || null,
+      checkIntervalSeconds: updatePolicy?.checkIntervalSeconds || 21600,
       error: state.error || null,
-      installationBlocked: true,
+      installationBlocked: !(
+        state.state === "STAGED" &&
+        stagedInstallerPath &&
+        trustedPublisherThumbprint
+      ),
       downloadProgress: downloadProgress && { ...downloadProgress },
     };
   }
@@ -349,6 +486,9 @@ function createUpdateManager({
     if (!origin || Object.keys(trustedKeys).length === 0) {
       return saveState({ state: "FAILED", error: "PRODUCTION_UPDATE_TRUST_NOT_CONFIGURED" });
     }
+    const previousStage = state.state === "STAGED"
+      ? { manifest: availableManifest, path: stagedInstallerPath }
+      : null;
     operation = (async () => {
       await saveState({ state: "CHECKING", error: null });
       abortController = new AbortController();
@@ -356,7 +496,12 @@ function createUpdateManager({
       if (fetchManifest) {
         manifest = await fetchManifest(origin, channel);
       } else {
-        const response = await requestStream(`${origin}/update-manifest.json`, {
+        const query = new URLSearchParams({
+          platform,
+          architecture: arch,
+          channel,
+        });
+        const response = await requestStream(`${origin}/api/v1/updates/latest?${query}`, {
           maxBytes: MAX_MANIFEST_BYTES,
           signal: abortController.signal,
         });
@@ -371,13 +516,61 @@ function createUpdateManager({
         }
         manifest = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       }
+      if (manifest && Object.hasOwn(manifest, "release")) {
+        updatePolicy = validatePolicy(manifest.policy);
+        manifest = manifest.release;
+      } else {
+        updatePolicy = {
+          distributionEnabled: true,
+          mandatory: false,
+          autoDownload: true,
+          minimumSupportedVersion: null,
+          checkIntervalSeconds: 21600,
+        };
+      }
+      if (!updatePolicy.distributionEnabled) manifest = null;
+      if (!manifest) {
+        availableManifest = null;
+        return saveState({
+          state: "UP_TO_DATE",
+          version: currentVersion,
+          availableVersion: null,
+          error: null,
+        });
+      }
       const validated = validateManifest(manifest, {
         currentVersion, trustedKeys, platform, arch, channel,
-        trustedOrigin: origin, now: now(),
+        trustedArtifactOrigins,
+        trustedOrigin: trustedArtifactOrigins.length ? null : origin,
+        now: now(),
       });
+      if (
+        updatePolicy.minimumSupportedVersion &&
+        compareVersions(validated.version, updatePolicy.minimumSupportedVersion) < 0
+      ) {
+        throw new Error("The available release is below the Central supported update floor.");
+      }
       availableManifest = validated;
+      let stagedAgain = false;
+      if (
+        previousStage?.manifest?.version === validated.version &&
+        previousStage.manifest.artifactSha256 === validated.artifactSha256 &&
+        previousStage.path &&
+        fs.existsSync(previousStage.path)
+      ) {
+        const digest = await hashFile(previousStage.path);
+        if (
+          digest.size !== validated.artifactSize ||
+          digest.sha256.toLowerCase() !== validated.artifactSha256.toLowerCase()
+        ) {
+          throw new Error("Staged update does not match the currently published release.");
+        }
+        await verifyAuthenticode(previousStage.path, trustedPublisherThumbprint || "");
+        stagedInstallerPath = previousStage.path;
+        stagedAgain = true;
+      }
       return saveState({
-        state: "UPDATE_AVAILABLE",
+        state: stagedAgain ? "STAGED" : "UPDATE_AVAILABLE",
         version: currentVersion,
         availableVersion: validated.version,
         error: null,
@@ -409,6 +602,7 @@ function createUpdateManager({
       const partialPath = path.join(stagingRoot, `AeroGuard-update-${crypto.randomUUID()}.part`);
       const target = path.join(stagingRoot, `AeroGuard-${manifest.version}-Setup.exe`);
       try {
+        await fsp.rm(target, { force: true });
         const response = await fetchArtifact(manifest.artifactUrl, {
           maxBytes: manifest.artifactSize,
           signal: abortController.signal,
@@ -446,6 +640,7 @@ function createUpdateManager({
         }
         await verifyAuthenticode(partialPath, trustedPublisherThumbprint || "");
         await fsp.rename(partialPath, target);
+        stagedInstallerPath = target;
         return saveState({ state: "STAGED", error: null });
       } catch (error) {
         await fsp.rm(partialPath, { force: true });
@@ -461,11 +656,98 @@ function createUpdateManager({
 
   async function install() {
     if (operation) throw new Error("An update operation is already running.");
-    await saveState({
-      state: "FAILED",
-      error: "INSTALLATION_BLOCKED_ROLLBACK_NOT_IMPLEMENTED",
-    });
-    throw new Error("Installation is blocked until health checks and binary rollback are implemented.");
+    if (
+      state.state !== "STAGED" ||
+      !availableManifest ||
+      !stagedInstallerPath ||
+      !trustedPublisherThumbprint
+    ) {
+      throw new Error("A publisher-verified staged update is required before installation.");
+    }
+    const stagedManifest = availableManifest;
+    const stagedInstaller = stagedInstallerPath;
+    const currentPolicy = await check();
+    if (
+      !["UPDATE_AVAILABLE", "STAGED"].includes(currentPolicy.state) ||
+      currentPolicy.availableVersion !== stagedManifest.version ||
+      !availableManifest ||
+      availableManifest.artifactSha256 !== stagedManifest.artifactSha256
+    ) {
+      stagedInstallerPath = null;
+      await fsp.rm(stagedInstaller, { force: true });
+      await saveState({ state: "FAILED", error: "UPDATE_RELEASE_WITHDRAWN" });
+      throw new Error("The staged release is no longer the active Central release.");
+    }
+    try {
+      await saveState({ state: "VERIFYING", error: null });
+      const digest = await hashFile(stagedInstaller);
+      if (
+        digest.size !== availableManifest.artifactSize ||
+        digest.sha256.toLowerCase() !== availableManifest.artifactSha256.toLowerCase()
+      ) {
+        throw new Error("Staged update does not match the currently published release.");
+      }
+      await verifyAuthenticode(stagedInstaller, trustedPublisherThumbprint);
+      await saveState({ state: "STAGED", error: null });
+    } catch (error) {
+      await fsp.rm(stagedInstaller, { force: true });
+      stagedInstallerPath = null;
+      await saveState({ state: "FAILED", error: updateErrorCode(error) });
+      throw error;
+    }
+    const installRoot = path.dirname(app.getPath("exe"));
+    const appDataRoot = path.resolve(app.getPath("userData"));
+    if (
+      !path.isAbsolute(installRoot) ||
+      path.resolve(installRoot) === path.parse(path.resolve(installRoot)).root ||
+      path.resolve(installRoot) === appDataRoot ||
+      appDataRoot.startsWith(`${path.resolve(installRoot)}${path.sep}`)
+    ) {
+      throw new Error("The installation path is unsafe for a rollback backup.");
+    }
+    const backupBytes = await directorySize(installRoot);
+    if (!await checkAvailableSpace(installRoot, backupBytes)) {
+      throw new Error("Insufficient disk space for update rollback protection.");
+    }
+    const token = crypto.randomBytes(32).toString("hex");
+    const recoveryRoot = path.join(appDataRoot, "updates", "recovery");
+    const backupRoot = path.join(
+      path.dirname(installRoot),
+      `.AeroGuard-rollback-${crypto.randomUUID()}`,
+    );
+    const markerPath = path.join(recoveryRoot, `health-${token}.marker`);
+    const executablePath = app.getPath("exe");
+    const scriptPath = path.join(recoveryRoot, `install-${token}.ps1`);
+    await fsp.mkdir(recoveryRoot, { recursive: true });
+    await fsp.writeFile(scriptPath, rollbackInstallerScript({
+      installRoot,
+      backupRoot,
+      installerPath: stagedInstallerPath,
+      executablePath,
+      markerPath,
+      healthToken: token,
+      expectedVersion: availableManifest.version,
+    }), { flag: "wx" });
+    try {
+      if (launchInstaller) {
+        await launchInstaller({ scriptPath, installerPath: stagedInstallerPath });
+      } else {
+        const child = spawn("powershell.exe", [
+          "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+          "-File", scriptPath,
+        ], { detached: true, windowsHide: true, stdio: "ignore" });
+        child.once("error", () => {});
+        await once(child, "spawn");
+        child.unref();
+      }
+    } catch (error) {
+      await fsp.rm(scriptPath, { force: true });
+      await saveState({ state: "FAILED", error: "UPDATE_INSTALL_LAUNCH_FAILED" });
+      throw new Error("Could not start the rollback-protected update installer.", { cause: error });
+    }
+    await saveState({ state: "INSTALLING", error: null });
+    app.quit();
+    return getStatus();
   }
 
   async function cancel() {
@@ -483,6 +765,7 @@ function createUpdateManager({
     if (operation) throw new Error("Cannot clean update staging while an operation is running.");
     await fsp.rm(stagingRoot, { recursive: true, force: true });
     availableManifest = null;
+    stagedInstallerPath = null;
     return saveState({
       state: "IDLE",
       availableVersion: null,
@@ -515,7 +798,9 @@ function createUpdateManager({
     cleanup,
     validateManifest: (manifest) => validateManifest(manifest, {
       currentVersion, trustedKeys, platform, arch, channel,
-      trustedOrigin: origin, now: now(),
+      trustedArtifactOrigins,
+      trustedOrigin: trustedArtifactOrigins.length ? null : origin,
+      now: now(),
     }),
     compareVersions,
   };
@@ -530,4 +815,5 @@ module.exports = {
   hashFile,
   requestStream,
   validateManifest,
+  validatePolicy,
 };

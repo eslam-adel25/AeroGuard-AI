@@ -36,6 +36,7 @@ function signedManifest(privateKey, overrides = {}, keyId = "test-2026") {
     minimumLocalRuntimeVersion: "1.0.0",
     minimumLocalSchemaVersion: "local-1",
     releaseNotes: "Security fixes",
+    mandatory: false,
     ...overrides,
   };
   const signature = crypto.sign(
@@ -74,6 +75,41 @@ test("valid signed manifests are accepted and versions compare semantically", ()
     arch: "x64",
     trustedOrigin: "https://updates.example.test",
   }).signature.keyId, "test-2027");
+});
+
+test("Central policy metadata controls mandatory and automatic update behavior", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aeroguard-update-policy-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const manifest = signedManifest(privateKey, {
+    version: "1.1.0",
+    minimumSupportedVersion: "1.1.0",
+    mandatory: true,
+  });
+  const manager = createUpdateManager({
+    app: { getPath: (name) => path.join(root, name) },
+    currentVersion: "1.0.0",
+    updateOrigin: "https://central.example.test",
+    trustedArtifactOrigins: ["https://updates.example.test"],
+    trustedKeys: { "test-2026": publicKey },
+    platform: "win32",
+    arch: "x64",
+    fetchManifest: async () => ({
+      release: manifest,
+      policy: {
+        distributionEnabled: true,
+        mandatory: false,
+        autoDownload: false,
+        minimumSupportedVersion: "1.1.0",
+        checkIntervalSeconds: 3600,
+      },
+    }),
+  });
+  const status = await manager.check();
+  assert.equal(status.state, "UPDATE_AVAILABLE");
+  assert.equal(status.mandatory, true);
+  assert.equal(status.autoDownload, true);
+  assert.equal(status.minimumSupportedVersion, "1.1.0");
 });
 
 test("manifest tampering and unsupported targets are rejected", () => {
@@ -144,6 +180,7 @@ test("manifest tampering and unsupported targets are rejected", () => {
     }), {
       currentVersion: "1.1.0", trustedKeys: { "test-2026": publicKey },
       platform: "win32", arch: "x64",
+      trustedOrigin: "https://updates.example.test",
     }),
     /expired/,
   );
@@ -210,6 +247,7 @@ test("download verifies exact bytes and Authenticode before staging outside cust
   assert.equal(staged.availableVersion, "1.2.0");
   assert.equal("stagedPath" in staged, false);
   assert.equal("manifest" in staged, false);
+  assert.equal((await manager.check()).state, "STAGED");
   assert.equal(fs.readFileSync(path.join(customerData, "customer.db"), "utf8"), "preserve");
 });
 
@@ -334,16 +372,110 @@ test("short downloads are rejected and temporary files are removed", async (t) =
   assert.deepEqual(fs.readdirSync(path.join(root, "temp", "AeroGuard", "updates")), []);
 });
 
-test("installer execution remains blocked until rollback-capable integration exists", async () => {
+test("installation uses an interactive rollback helper and preserves customer data", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aeroguard-update-install-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const installRoot = path.join(root, "install");
+  const customerData = path.join(root, "customer-data");
+  fs.mkdirSync(installRoot);
+  fs.mkdirSync(customerData);
+  fs.writeFileSync(path.join(installRoot, "AeroGuard.exe"), "existing app");
+  fs.writeFileSync(path.join(customerData, "customer.db"), "preserve");
+  const artifact = Buffer.from("signed installer fixture");
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const manifest = signedManifest(privateKey, {
+    artifactSha256: crypto.createHash("sha256").update(artifact).digest("hex"),
+    artifactSize: artifact.length,
+  });
+  let quitCalled = false;
+  const manager = createUpdateManager({
+    app: {
+      getPath: (name) => ({
+        temp: path.join(root, "temp"),
+        appData: path.join(root, "appData"),
+        userData: customerData,
+        exe: path.join(installRoot, "AeroGuard.exe"),
+      })[name],
+      quit: () => { quitCalled = true; },
+    },
+    currentVersion: "1.1.0",
+    env: {},
+    updateOrigin: "https://updates.example.test",
+    trustedKeys: { "test-2026": publicKey },
+    trustedPublisherThumbprint: "A".repeat(40),
+    platform: "win32",
+    arch: "x64",
+    fetchManifest: async () => manifest,
+    fetchArtifact: async () => Readable.from([artifact]),
+    checkAvailableSpace: async () => true,
+    verifyAuthenticode: async () => {},
+    launchInstaller: async ({ scriptPath, installerPath }) => {
+      const script = fs.readFileSync(scriptPath, "utf8");
+      assert.equal(path.basename(installerPath), "AeroGuard-1.2.0-Setup.exe");
+      assert.match(script, /Copy-Item -LiteralPath \$installRoot/);
+      assert.match(script, /Start-Process -FilePath \$installerPath -Wait -PassThru/);
+      assert.match(script, /StartsWith\(\$installPrefix/);
+      assert.match(script, /Restore-Previous/);
+      assert.doesNotMatch(script, /\/S(?:\s|')/);
+    },
+  });
+  await manager.check();
+  await manager.stage();
+  assert.equal(manager.getStatus().installationBlocked, false);
+  assert.equal((await manager.install()).state, "INSTALLING");
+  assert.equal(quitCalled, true);
+  assert.equal(fs.readFileSync(path.join(customerData, "customer.db"), "utf8"), "preserve");
+});
+
+test("installation is blocked until a publisher-verified update is staged", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aeroguard-update-install-blocked-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const manager = createUpdateManager({
     app: { getPath: (name) => name === "temp" ? root : path.join(root, "appData") },
     currentVersion: "1.0.0",
     env: {},
   });
-  await assert.rejects(manager.install(), /health checks and binary rollback/);
-  assert.equal(manager.getStatus().error, "INSTALLATION_BLOCKED_ROLLBACK_NOT_IMPLEMENTED");
-  fs.rmSync(root, { recursive: true, force: true });
+  await assert.rejects(manager.install(), /publisher-verified staged update/);
+  assert.equal(manager.getStatus().installationBlocked, true);
+});
+
+test("a retracted release cannot be installed after staging", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aeroguard-update-retracted-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const artifact = Buffer.from("signed installer fixture");
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  const manifest = signedManifest(privateKey, {
+    artifactSha256: crypto.createHash("sha256").update(artifact).digest("hex"),
+    artifactSize: artifact.length,
+  });
+  const policy = {
+    distributionEnabled: true,
+    mandatory: false,
+    autoDownload: true,
+    minimumSupportedVersion: null,
+    checkIntervalSeconds: 21600,
+  };
+  let release = manifest;
+  const manager = createUpdateManager({
+    app: { getPath: (name) => path.join(root, name) },
+    currentVersion: "1.1.0",
+    updateOrigin: "https://central.example.test",
+    trustedArtifactOrigins: ["https://updates.example.test"],
+    trustedKeys: { "test-2026": publicKey },
+    trustedPublisherThumbprint: "A".repeat(40),
+    platform: "win32",
+    arch: "x64",
+    fetchManifest: async () => ({ release, policy }),
+    fetchArtifact: async () => Readable.from([artifact]),
+    checkAvailableSpace: async () => true,
+    verifyAuthenticode: async () => {},
+  });
+  await manager.check();
+  await manager.stage();
+  release = null;
+  await assert.rejects(manager.install(), /no longer the active Central release/);
+  assert.equal(manager.getStatus().error, "UPDATE_RELEASE_WITHDRAWN");
+  assert.equal(manager.getStatus().state, "FAILED");
 });
 
 test("HTTPS redirects are rejected rather than followed", async () => {

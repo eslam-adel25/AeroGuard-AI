@@ -14,7 +14,7 @@ A full-stack computer vision platform integrating FastAPI, OpenCV, and Ultralyti
 
 </div>
 
-AeroGuard AI is a full-stack application with a FastAPI backend and a React/TypeScript frontend. It manages RTSP streams, uploaded video files, and local OpenCV camera inputs; executes object detection and configured spatial/behavioral camera rules; persists detection and alert records; and provides live monitoring, event review, analytics, and operational report exports.
+AeroGuard AI has two frontend experiences sharing a React/TypeScript codebase: the Website portal for customer and owner account workflows, and the Electron Desktop application for local camera operations. `npm run dev` starts Website Mode; on Windows, `.\run-desktop-dev.ps1` preflights the Local database and starts Desktop Mode through `npm run electron:dev`. The FastAPI backend supports Desktop operations including RTSP streams, AI detection, event review, analytics, and reports.
 
 > [!IMPORTANT]
 > **Implementation Scope & Status**: This document details the implementation present in this codebase, not a prospective product roadmap or certified production deployment. Review [Security and limitations](#security-and-limitations) prior to exposing any instance to an external network.
@@ -844,6 +844,18 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 The API will be available at `http://127.0.0.1:8000`, with interactive docs at `/docs` and `/redoc`.
 
+For Desktop OAuth during local Windows development, start that Website backend in a PowerShell process configured for the Legacy development profile and the same loopback Central issuer used by Electron:
+
+```powershell
+$env:ENVIRONMENT = "development"
+$env:AEROGUARD_RUNTIME_PROFILE = "legacy"
+$env:AEROGUARD_ALLOW_LEGACY_PROFILE = "1"
+$env:AEROGUARD_DEV_CENTRAL_ORIGIN = "http://127.0.0.1:8000"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+These settings are process-local and do not change `backend/.env` or its `DATABASE_URL`. Do not use the development Central origin in production.
+
 ### Frontend Setup
 
 In a separate terminal, navigate to the `frontend` directory, install dependencies, and start the development server:
@@ -854,7 +866,9 @@ npm ci
 npm run dev
 ```
 
-The frontend will run at `http://localhost:5173` and proxy requests to `http://127.0.0.1:8000`.
+The Website portal will run at `http://localhost:5173` and proxy requests to `http://127.0.0.1:8000`.
+
+Keep both Website services running while using Desktop development: Website Vite on port 5173 and the Legacy Website Backend on port 8000, connected to the existing `aeroguard_db`. `npm run electron:dev` verifies the Website backend's readiness profile/database, OpenAPI routes, and non-credential login/portal responses before proceeding. On Windows, run `.\run-desktop-dev.ps1` from the repository root to start the local Desktop application. The launcher checks that `aeroguard_local` exists and matches the Local ORM schema and migration head before it starts Electron. The check is read-only; the launcher does not create or migrate a database. Electron reuses the Website at `http://localhost:5173` for account authorization and serves its separate Desktop renderer at `http://127.0.0.1:5174`; Desktop API requests use the Local backend on `http://127.0.0.1:8001`, independently of the Website API on port 8000. For local OAuth, the development launcher configures the Local runtime to trust only `http://127.0.0.1:8000` as its Central issuer; packaged builds continue to use their configured HTTPS Central API. Direct `npm run electron:dev` use from `frontend/` requires both Website services and `AEROGUARD_LOCAL_DATABASE_URL` to be configured already.
 
 ### Running Together
 
@@ -862,11 +876,14 @@ When both services are running, the application exposes the following endpoints:
 
 | Component | Target URL |
 | :--- | :--- |
-| **Frontend Dashboard** | `http://localhost:5173` |
-| **Backend REST API** | `http://127.0.0.1:8000/api/v1` |
-| **Interactive OpenAPI Documentation** | `http://127.0.0.1:8000/docs` |
-| **ReDoc Technical Specification** | `http://127.0.0.1:8000/redoc` |
-| **Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8000/ws/dashboard?token=<access-token>` |
+| **Website Portal** | `http://localhost:5173` |
+| **Website Backend REST API** | `http://127.0.0.1:8000/api/v1` |
+| **Website API Documentation** | `http://127.0.0.1:8000/docs` |
+| **Website ReDoc Technical Specification** | `http://127.0.0.1:8000/redoc` |
+| **Desktop Renderer** | `http://127.0.0.1:5174` |
+| **Desktop Local Backend API** | `http://127.0.0.1:8001/api/v1` |
+| **Desktop Local Readiness** | `http://127.0.0.1:8001/health/ready` |
+| **Website Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8000/ws/dashboard?token=<access-token>` |
 
 ### Production-Oriented Command Example
 
@@ -914,7 +931,9 @@ Available scripts defined in `frontend/package.json`:
 | Command | Action Performed |
 | :--- | :--- |
 | `npm ci` | Clean installation of all dependencies strictly matching `package-lock.json`. |
-| `npm run dev` | Starts the Vite development server with hot module replacement and proxying. |
+| `npm run dev` | Starts the Website portal in Vite with hot module replacement and API proxying. |
+| `npm run electron:dev` | Reuses the Website-Mode Vite server on port 5173, then starts the Desktop-mode Vite server on port 5174 and Electron. |
+| `.\run-desktop-dev.ps1` (Windows) | Performs a read-only Local database preflight, sets temporary Local runtime environment values, then starts Desktop Mode. Keep the Website server running on port 5173. |
 | `npm run build` | Runs TypeScript compilation (`tsc -b`) and bundles production assets. |
 | `npm run preview` | Serves the locally compiled production build for preview testing. |
 | `npm run lint` | Executes ESLint to validate frontend code style and typing. |

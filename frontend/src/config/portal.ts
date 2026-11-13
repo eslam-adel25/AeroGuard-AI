@@ -1,21 +1,5 @@
 import releaseConfig from "../../portal-config.json";
-
-export type PortalRoute =
-  | "register"
-  | "login"
-  | "account"
-  | "desktopAuthorize"
-  | "install"
-  | "download";
-
-const routePaths: Record<PortalRoute, string> = {
-  register: "/register",
-  login: "/login",
-  account: "/portal",
-  desktopAuthorize: "/desktop/authorize",
-  install: "/install",
-  download: "/download",
-};
+import { getApplicationMode } from "./portal-navigation.js";
 
 const normalizeOrigin = (value: string) => {
   const url = new URL(value);
@@ -32,20 +16,21 @@ const normalizeOrigin = (value: string) => {
   return url.origin;
 };
 
-export const getPortalUrl = (route: PortalRoute) => {
-  const developmentOrigin =
-    import.meta.env.DEV &&
-    import.meta.env.VITE_AEROGUARD_DEV_PORTAL_ORIGIN?.trim();
-  const origin = normalizeOrigin(
-    developmentOrigin || releaseConfig.portalOrigin,
-  );
-  if (
-    !developmentOrigin &&
-    !releaseConfig.allowedPortalOrigins
-      .map(normalizeOrigin)
-      .includes(origin)
-  ) {
+export const getRegistrationPortalUrl = () => {
+  const configuredApplicationMode = import.meta.env.VITE_AEROGUARD_APP_MODE;
+  const isDesktopMode =
+    configuredApplicationMode === "desktop"
+      ? true
+      : getApplicationMode(
+          window.aeroguardDesktop,
+          configuredApplicationMode,
+        ) === "desktop";
+  if (!isDesktopMode) return "/register";
+
+  const origin = normalizeOrigin(releaseConfig.portalOrigin);
+  if (!releaseConfig.allowedPortalOrigins.map(normalizeOrigin).includes(origin)) {
     throw new Error("Portal release origin is not in the configured allowlist.");
   }
-  return new URL(routePaths[route], origin).toString();
+
+  return new URL("/register", origin).toString();
 };

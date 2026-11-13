@@ -85,24 +85,13 @@ const Register = () => {
 
   return (
     <div className="min-h-screen bg-[#0c0e12] text-white font-sans flex flex-col">
-      {/* Header */}
-      <header className="flex justify-between items-center px-8 py-6">
-        <div className="text-xl font-bold tracking-tight">AeroGuard AI</div>
-        <Link
-          to="/login"
-          className="text-sm font-medium hover:text-gray-300 transition-colors"
-        >
-          Log In
-        </Link>
-      </header>
-
       {/* Main Content */}
       <main className="flex-grow flex flex-col lg:flex-row items-center justify-center px-6 lg:px-20 py-10 gap-16 lg:gap-24">
         {/* Left Side: Branding */}
         <div className="flex-1 max-w-xl space-y-8">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 text-[11px] font-bold tracking-widest text-blue-400 uppercase">
             <Globe size={14} className="animate-pulse" />
-            AI-POWERED SMART SURVEILLANCE
+            {t("auth.heroBadge")}
           </div>
 
           <div className="space-y-4">
@@ -131,10 +120,11 @@ const Register = () => {
         {/* Right Side: Form */}
         <div className="flex-1 w-full max-w-md">
           <div className="space-y-2 mb-8">
-            <h2 className="text-3xl font-bold">Create AeroGuard Account</h2>
+            <h2 className="text-3xl font-bold">
+              {t("auth.createAccountTitle")}
+            </h2>
             <p className="text-gray-400 text-sm">
-              Create your secure AeroGuard AI account to access the intelligent
-              surveillance platform.
+              {t("auth.createAccountSubtitle")}
             </p>
           </div>
 
@@ -148,7 +138,7 @@ const Register = () => {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-sm font-medium text-gray-300">
-                  Full Name
+                  {t("auth.fullIdentityName")}
                 </label>
                 <input
                   className="w-full bg-[#161a21] border border-gray-800 p-3 rounded-lg text-white outline-none focus:border-blue-500/50 transition-all placeholder:text-gray-600"
@@ -162,7 +152,7 @@ const Register = () => {
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium text-gray-300">
-                  Username
+                  {t("auth.systemUsername")}
                 </label>
                 <input
                   className="w-full bg-[#161a21] border border-gray-800 p-3 rounded-lg text-white outline-none focus:border-blue-500/50 transition-all placeholder:text-gray-600"
@@ -178,7 +168,7 @@ const Register = () => {
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-gray-300">
-                Email Address
+                {t("auth.corporateEmail")}
               </label>
               <div className="relative group">
                 <Mail
@@ -198,7 +188,7 @@ const Register = () => {
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-gray-300">
-                Phone Number
+                {t("auth.securePhoneLine")}
               </label>
               <div className="relative group">
                 <Phone
@@ -217,7 +207,7 @@ const Register = () => {
 
             <div className="space-y-2">
               <label className="text-sm font-medium text-gray-300">
-                Organization / Airport / Station
+                {t("auth.organizationOptional")}
               </label>
               <input
                 className="w-full bg-[#161a21] border border-gray-800 p-3 rounded-lg text-white outline-none focus:border-blue-500/50 transition-all placeholder:text-gray-600"
@@ -232,7 +222,7 @@ const Register = () => {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-sm font-medium text-gray-300">
-                  Password
+                  {t("auth.password")}
                 </label>
                 <input
                   className="w-full bg-[#161a21] border border-gray-800 p-3 rounded-lg text-white outline-none focus:border-blue-500/50 transition-all placeholder:text-gray-600"
@@ -292,7 +282,7 @@ const Register = () => {
                 <Loader2 className="animate-spin" size={20} />
               ) : (
                 <>
-                  <UserPlus size={19} /> Create Account
+                  <UserPlus size={19} /> {t("common.createAccount")}
                 </>
               )}
             </button>
@@ -302,7 +292,7 @@ const Register = () => {
             <p className="text-gray-400 text-sm">
               Already have an AeroGuard account?{" "}
               <Link to="/login" className="text-blue-400 hover:underline">
-                Login Link
+                {t("auth.loginLink")}
               </Link>
             </p>
           </div>
@@ -340,7 +330,7 @@ const Register = () => {
       {/* Footer */}
       <footer className="border-t border-gray-900 px-8 py-6 flex flex-col md:flex-row justify-between items-center gap-4">
         <p className="text-xs text-gray-500 font-medium">
-          © 2027 AeroGuard AI. All rights reserved.
+          {t("profile.copyright")}
         </p>
         <div className="flex flex-wrap justify-center gap-6 text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
           <a
@@ -349,7 +339,7 @@ const Register = () => {
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
           >
-            Privacy Policy
+            {t("profile.privacyPolicy")}
           </a>
           <a
             href="/terms-of-service"
@@ -357,7 +347,7 @@ const Register = () => {
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
           >
-            Terms of Service
+            {t("profile.termsOfService")}
           </a>
           <a
             href="/docs"
@@ -365,7 +355,7 @@ const Register = () => {
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
           >
-            Documentation
+            {t("profile.documentation")}
           </a>
           <a
             href="/support"
@@ -373,7 +363,7 @@ const Register = () => {
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
           >
-            Support
+            {t("profile.support")}
           </a>
           <a
             href="/contact"
@@ -381,7 +371,7 @@ const Register = () => {
             rel="noopener noreferrer"
             className="hover:text-white transition-colors"
           >
-            Contact
+            {t("profile.contact")}
           </a>
         </div>
       </footer>

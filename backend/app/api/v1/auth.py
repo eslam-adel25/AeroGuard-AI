@@ -660,5 +660,11 @@ def logout(payload: dict, db: Session = Depends(get_db)):
 def local_activation_unavailable():
     raise HTTPException(
         status_code=503,
-        detail="Local activation is unavailable until Central identity verification is configured",
+        detail={
+            "code": "CENTRAL_IDENTITY_NOT_CONFIGURED",
+            "message": (
+                "Local password activation is unavailable. Connect the Desktop "
+                "through the Website Central authorization flow."
+            ),
+        },
     )

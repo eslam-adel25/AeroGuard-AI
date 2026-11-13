@@ -807,14 +807,14 @@ def test_owner_rejection_is_persisted_auditable_and_reconsiderable(owner_api):
         profile_id
     ]
 
-    portal_account = api["client"].get(
-        "/api/v1/portal/account",
+    portal_onboarding = api["client"].get(
+        "/api/v1/portal/onboarding",
         headers=api["headers"](api["user_ids"]["under_review"]),
     )
-    assert portal_account.status_code == 200
-    assert portal_account.json()["workflow_status"] == "REJECTED"
-    assert portal_account.json()["account_status"] == "PENDING"
-    assert portal_account.json()["rejection_message"] == rejected["rejection_message"]
+    assert portal_onboarding.status_code == 200
+    assert portal_onboarding.json()["workflow_status"] == "REJECTED"
+    assert portal_onboarding.json()["account_status"] == "PENDING"
+    assert portal_onboarding.json()["rejection_message"] == rejected["rejection_message"]
     assert api["client"].get(
         "/api/v1/test/analytics",
         headers=api["headers"](api["user_ids"]["under_review"]),

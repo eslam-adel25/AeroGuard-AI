@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
@@ -11,8 +13,13 @@ from app.core.runtime_profile import (
     resolve_runtime_profile,
 )
 from app.database.session import get_db
-from app.api.v1 import auth, portal, uploads, websocket_api
-from app.main import create_central_app, create_local_app, create_app
+from app.api.v1 import auth, desktop as desktop_api, portal, uploads, websocket_api
+from app.main import (
+    create_central_app,
+    create_legacy_compatibility_app,
+    create_local_app,
+    create_app,
+)
 
 
 @pytest.fixture
@@ -111,6 +118,113 @@ def test_local_profile_mounts_local_auth_and_surveillance_routes(isolated_engine
         assert db.get_bind() is isolated_engine
     finally:
         db_dependency.close()
+
+
+def test_local_runtime_readiness_checks_database_and_routes(
+    isolated_engine, monkeypatch
+):
+    for name in (
+        "AEROGUARD_DEV_CENTRAL_ORIGIN",
+        "AEROGUARD_CENTRAL_ORIGIN",
+        "AEROGUARD_TEST_ALLOW_HTTP_ORIGIN",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    app = create_local_app(
+        database_engine=isolated_engine,
+        start_local_runtime=False,
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/health/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "runtime_profile": "local",
+        "database_name": None,
+        "api_routes_ready": True,
+        "central_identity_issuer": None,
+    }
+    assert "/health/ready" not in app.openapi()["paths"]
+
+
+def test_legacy_and_local_openapi_include_their_expected_routes(
+    isolated_engine, monkeypatch
+):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("AEROGUARD_ALLOW_LEGACY_PROFILE", "1")
+    legacy = create_legacy_compatibility_app(database_engine=isolated_engine)
+    local = create_local_app(
+        database_engine=isolated_engine,
+        start_local_runtime=False,
+    )
+
+    legacy_schema = legacy.openapi()
+    local_schema = local.openapi()
+
+    assert legacy_schema["info"]["x-aeroguard-runtime-profile"] == "legacy"
+    assert "/api/v1/portal/account" in legacy_schema["paths"]
+    portal_schema = legacy_schema["components"]["schemas"]["CustomerPortalAccount"]
+    assert "CustomerPortalSubscription" in json.dumps(
+        portal_schema["properties"]["subscription"]
+    )
+    assert "CustomerPortalSubscription" in json.dumps(
+        portal_schema["properties"]["subscriptions"]
+    )
+    assert "CustomerPortalPayment" in json.dumps(
+        portal_schema["properties"]["payments"]
+    )
+    assert local_schema["info"]["x-aeroguard-runtime-profile"] == "local"
+    assert "/api/v1/cameras/" in local_schema["paths"]
+    assert "/api/v1/portal/account" not in local_schema["paths"]
+
+
+def test_legacy_api_rejects_empty_login_and_requires_portal_auth(
+    isolated_engine, monkeypatch
+):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("AEROGUARD_ALLOW_LEGACY_PROFILE", "1")
+    app = create_legacy_compatibility_app(database_engine=isolated_engine)
+
+    client = TestClient(app)
+    login_response = client.post("/api/v1/auth/login", json={})
+    portal_response = client.get("/api/v1/portal/account")
+
+    assert login_response.status_code == 422
+    assert portal_response.status_code == 401
+
+
+def test_legacy_profile_mounts_desktop_oauth_routes(isolated_engine, monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("AEROGUARD_ALLOW_LEGACY_PROFILE", "1")
+    app = create_legacy_compatibility_app(database_engine=isolated_engine)
+    routes = _http_routes(app)
+
+    assert ("POST", "/api/v1/oauth/authorize") in routes
+    assert ("POST", "/api/v1/oauth/token") in routes
+    assert ("POST", "/api/v1/desktop/license") in routes
+    assert ("GET", "/api/v1/.well-known/jwks.json") in routes
+    assert any(router is desktop_api.router for router in _included_routers(app))
+
+
+def test_local_login_returns_explicit_central_authorization_diagnostic(
+    isolated_engine,
+):
+    app = create_local_app(
+        database_engine=isolated_engine,
+        start_local_runtime=False,
+    )
+
+    response = TestClient(app).post("/api/v1/auth/login", json={})
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == {
+        "code": "CENTRAL_IDENTITY_NOT_CONFIGURED",
+        "message": (
+            "Local password activation is unavailable. Connect the Desktop "
+            "through the Website Central authorization flow."
+        ),
+    }
 
 
 def test_profile_startup_does_not_connect_or_create_schema(isolated_engine):

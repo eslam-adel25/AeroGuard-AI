@@ -194,13 +194,44 @@ export interface CustomerPortalAccount {
   customer_profile_id: string;
   full_name: string;
   email: string;
+  username?: string;
+  phone?: string | null;
+  organization?: string | null;
+  registration_date?: string | null;
   is_verified: boolean;
   workflow_status: string;
   account_status: string;
   rejection_message?: string | null;
+  feature_permissions?: CustomerPortalFeaturePermission[];
   subscription?: CustomerPortalSubscription | null;
   subscriptions?: CustomerPortalSubscription[];
   payments?: CustomerPortalPayment[];
+}
+
+export interface CustomerPortalOnboarding
+  extends Pick<
+    CustomerPortalAccount,
+    | "customer_profile_id"
+    | "full_name"
+    | "email"
+    | "is_verified"
+    | "workflow_status"
+    | "account_status"
+    | "rejection_message"
+    | "feature_permissions"
+  > {
+  username: string;
+  phone?: string | null;
+  organization?: string | null;
+  registration_date?: string | null;
+  next_action: string;
+}
+
+export interface CustomerPortalFeaturePermission {
+  feature_key: string;
+  label: string;
+  assignment_status: "assigned" | "disabled" | "unassigned";
+  availability_status: "available" | "unavailable";
 }
 
 export interface CustomerPortalSubscription {
@@ -229,7 +260,6 @@ export interface CustomerPortalPayment {
   currency: string;
   external_reference: string;
   customer_note: string | null;
-  decision_note: string | null;
   submitted_at: string;
   decided_at: string | null;
 }
@@ -295,22 +325,6 @@ export const authService = {
   logout: () => {
     clearAuthState();
   },
-};
-
-export const portalService = {
-  getAccount: () => api.get<CustomerPortalAccount>("/portal/account"),
-  submitPayment: (
-    subscriptionId: string,
-    payment: {
-      external_reference: string;
-      amount: number;
-      customer_note?: string;
-    },
-  ) =>
-    api.post<CustomerPortalPayment>(
-      `/portal/subscriptions/${subscriptionId}/payments`,
-      payment,
-    ),
 };
 
 export const desktopDeviceService = {

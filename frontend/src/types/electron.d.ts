@@ -8,8 +8,12 @@ interface Window {
     getUpdateStatus: () => Promise<DesktopUpdateStatus>;
     checkForUpdate: () => Promise<DesktopUpdateStatus>;
     downloadUpdate: () => Promise<DesktopUpdateStatus>;
+    installUpdate: () => Promise<DesktopUpdateStatus>;
     onUpdateProgress: (
       callback: (progress: DesktopUpdateProgress) => void,
+    ) => () => void;
+    onUpdateStatus: (
+      callback: (status: DesktopUpdateStatus) => void,
     ) => () => void;
   };
 }
@@ -21,6 +25,10 @@ interface DesktopUpdateStatus {
   error?: string | null;
   installationBlocked?: boolean;
   releaseNotes?: string | null;
+  mandatory?: boolean;
+  autoDownload?: boolean;
+  minimumSupportedVersion?: string | null;
+  checkIntervalSeconds?: number;
   downloadProgress?: DesktopUpdateProgress | null;
 }
 

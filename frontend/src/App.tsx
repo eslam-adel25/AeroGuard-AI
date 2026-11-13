@@ -1,5 +1,13 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Link,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { createPortal } from "react-dom";
 import { Bell, X, CheckCircle2, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -24,10 +32,12 @@ import InactiveAccount from "./pages/auth/InactiveAccount";
 import OwnerLanding from "./pages/auth/OwnerLanding";
 import CustomerList from "./pages/owner/CustomerList";
 import CustomerDetails from "./pages/owner/CustomerDetails";
+import UpdateDistribution from "./pages/owner/UpdateDistribution";
 import CustomerPortal from "./pages/CustomerPortal";
 import InstallationGuide from "./pages/InstallationGuide";
 import DownloadPage from "./pages/DownloadPage";
 import LanguageSwitcher from "./components/LanguageSwitcher";
+import WebsiteHeader from "./components/WebsiteHeader";
 import AlertHistory from "./pages/AlertHistory";
 import ScreenshotModal from "./components/ScreenshotModal";
 import { AlertAudioProvider } from "./components/AlertAudioProvider";
@@ -48,8 +58,13 @@ import {
   type NotificationItem,
   type NotificationSeverity,
 } from "./services/notificationService";
-import { isCentralPortalAvailable } from "./config/portal-navigation.cjs";
+import {
+  getApplicationMode,
+  isCentralPortalAvailable,
+} from "./config/portal-navigation.js";
 
+const DESKTOP_BUILD =
+  import.meta.env.VITE_AEROGUARD_APP_MODE === "desktop";
 const ACTIVE_PAGE_IDS = [
   "dashboard",
   "cameras",
@@ -79,8 +94,95 @@ const getStoredActivePage = (): ActivePage | null => {
   return savedPage;
 };
 
-function App() {
+interface WebsiteHeaderGateProps {
+  isDesktopMode: boolean;
+  isAuthenticated: boolean;
+  isOwner: boolean;
+  isResolvingAuth: boolean;
+  showCustomerPortalLink: boolean;
+  onLogout: () => Promise<void>;
+}
+
+const WebsiteHeaderGate = ({
+  isDesktopMode,
+  isAuthenticated,
+  isOwner,
+  isResolvingAuth,
+  showCustomerPortalLink,
+  onLogout,
+}: WebsiteHeaderGateProps) => {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  if (pathname.startsWith("/owner") && !isResolvingAuth) return null;
+
+  return (
+    <WebsiteHeader
+      isDesktopMode={isDesktopMode}
+      isAuthenticated={isAuthenticated}
+      isOwner={isOwner}
+      isResolvingAuth={isResolvingAuth}
+      showCustomerPortalLink={showCustomerPortalLink}
+      onLogout={async () => {
+        await onLogout();
+        navigate("/login", { replace: true });
+      }}
+    />
+  );
+};
+
+const getPendingDesktopAuthorizationQuery = (search: string): string | null => {
+  const params = new URLSearchParams(search);
+  const raw = params.get("desktopAuthorization");
+
+  if (!raw || raw === "null" || raw === "undefined") {
+    return null;
+  }
+
+  const candidate = raw.trim();
+  if (!candidate) {
+    return null;
+  }
+
+  const normalized = candidate.startsWith("?")
+    ? candidate
+    : candidate.startsWith("client_id=")
+      ? `?${candidate}`
+      : candidate;
+
+  const query = new URLSearchParams(
+    normalized.startsWith("?") ? normalized.slice(1) : normalized,
+  );
+
+  const hasAuthorizationContext =
+    query.has("client_id") &&
+    query.has("redirect_uri") &&
+    query.has("state") &&
+    query.has("code_challenge") &&
+    query.has("code_challenge_method");
+
+  return hasAuthorizationContext ? normalized : null;
+};
+
+const getPendingDesktopAuthorizationDestination = (search: string): string | null => {
+  const query = getPendingDesktopAuthorizationQuery(search);
+  if (!query) {
+    return null;
+  }
+
+  return `/desktop/authorize${query.startsWith("?") ? query : `?${query}`}`;
+};
+
+function AppContent() {
   const { t, i18n } = useTranslation();
+  const location = useLocation();
+  const configuredApplicationMode = import.meta.env.VITE_AEROGUARD_APP_MODE;
+  const isDesktopMode = DESKTOP_BUILD
+    ? true
+    : getApplicationMode(
+        window.aeroguardDesktop,
+        configuredApplicationMode,
+      ) === "desktop";
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     if (!getStoredAuthToken()) {
       return "dashboard";
@@ -93,14 +195,17 @@ function App() {
   useEffect(() => {
     currentUserIdRef.current = authState?.user_id ?? null;
   }, [authState?.user_id]);
-  const showCentralPortal = isCentralPortalAvailable(
-    window.aeroguardDesktop,
-  );
+  const showCentralPortal =
+    !DESKTOP_BUILD &&
+    isCentralPortalAvailable(
+      isDesktopMode ? { isDesktop: true } : undefined,
+    );
   const [isResolvingAuth, setIsResolvingAuth] = useState(
     () => !!getStoredAuthToken(),
   );
   const isAuthenticated = !!authState && !!getStoredAuthToken();
   const isActiveCustomer =
+    isDesktopMode &&
     isAuthenticated &&
     authState?.account_status === "ACTIVE" &&
     authState.workflow_status === "PLATFORM_CUSTOMER" &&
@@ -219,11 +324,19 @@ function App() {
     };
   }, [clearCustomerPresentationState]);
 
+  const pendingDesktopAuthorizationDestination =
+    getPendingDesktopAuthorizationDestination(location.search);
+
   const authenticatedDestination = () => {
-    if (authState?.is_owner || authState?.role === "Owner") return "/owner";
+    if (pendingDesktopAuthorizationDestination) {
+      return pendingDesktopAuthorizationDestination;
+    }
+    if (authState?.is_owner || authState?.role === "Owner") {
+      return isDesktopMode ? "/login" : "/owner";
+    }
     if (authState?.account_status === "INACTIVE") return "/account-inactive";
     if (isPendingCustomer) return "/activation-pending";
-    return "/";
+    return isDesktopMode ? "/" : "/portal";
   };
 
   useEffect(() => {
@@ -656,14 +769,15 @@ function App() {
           </div>
 
           <div className="relative flex items-center gap-3">
-            <Link
-              to="/portal"
-              hidden={!showCentralPortal}
-              className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 transition hover:bg-white/5 hover:text-white"
-            >
-              <UserRound size={16} />
-              <span className="hidden sm:inline">{t("customerPortal.title")}</span>
-            </Link>
+            {!isDesktopMode && showCentralPortal && (
+              <Link
+                to="/portal"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 transition hover:bg-white/5 hover:text-white"
+              >
+                <UserRound size={16} />
+                <span className="hidden sm:inline">{t("customerPortal.title")}</span>
+              </Link>
+            )}
             <LanguageSwitcher />
 
             {canAccessAlerts && (
@@ -961,156 +1075,255 @@ function App() {
   );
 
   return (
-    <BrowserRouter>
+    <>
+      {!isDesktopMode && (
+        <WebsiteHeaderGate
+          isDesktopMode={isDesktopMode}
+          isAuthenticated={isAuthenticated}
+          isOwner={!!authState?.is_owner || authState?.role === "Owner"}
+          isResolvingAuth={isResolvingAuth}
+          showCustomerPortalLink={showCentralPortal}
+          onLogout={handleLogout}
+        />
+      )}
       <Routes>
         <Route
           path="/login"
           element={
-            isResolvingAuth ? (
+            pendingDesktopAuthorizationDestination ? (
+              <Navigate to={pendingDesktopAuthorizationDestination} replace />
+            ) : isResolvingAuth ? (
               authLoading
-            ) : isAuthenticated ? (
+            ) : isAuthenticated &&
+              !(isDesktopMode && (authState?.is_owner || authState?.role === "Owner")) ? (
               <Navigate to={authenticatedDestination()} replace />
             ) : (
               <Login onLoginSuccess={handleLogin} />
             )
           }
         />
-        <Route
-          path="/desktop/authorize"
-          element={<DesktopAuthorization />}
-        />
-        <Route
-          path="/register"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : isAuthenticated ? (
-              <Navigate to={authenticatedDestination()} replace />
-            ) : (
-              <Register />
-            )
-          }
-        />
-        <Route path="/verify-email" element={<VerifyEmail />} />
-        <Route
-          path="/portal"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : !showCentralPortal ? (
-              <Navigate
-                to={isAuthenticated ? authenticatedDestination() : "/login"}
-                replace
+        {isDesktopMode ? (
+          <>
+            <Route
+              path="/"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isActiveCustomer ? (
+                  authenticatedShell
+                ) : isAuthenticated ? (
+                  <Navigate to={authenticatedDestination()} replace />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+            <Route
+              path="*"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+          </>
+        ) : (
+          <>
+            <Route
+              path="/desktop/authorize"
+              element={<DesktopAuthorization />}
+            />
+            <Route
+              path="/register"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated ? (
+                  <Navigate to={authenticatedDestination()} replace />
+                ) : (
+                  <Register />
+                )
+              }
+            />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route
+              path="/portal"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated &&
+                  !authState?.is_owner &&
+                  authState?.role !== "Owner" ? (
+                  <CustomerPortal />
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+            <Route path="/install" element={<InstallationGuide />} />
+            <Route
+              path="/download"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated &&
+                  !authState?.is_owner &&
+                  authState?.role !== "Owner" ? (
+                  <DownloadPage />
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+            <Route
+              path="/activation-pending"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isPendingCustomer ? (
+                  <ActivationPending
+                    onLogout={handleLogout}
+                    isEmailVerified={authState?.is_verified ?? false}
+                    showCustomerPortalLink={showCentralPortal}
+                  />
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+            <Route
+              path="/account-inactive"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated &&
+                  authState?.account_status === "INACTIVE" ? (
+                  <InactiveAccount
+                    onLogout={handleLogout}
+                    showCustomerPortalLink={showCentralPortal}
+                  />
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+            <Route
+              path="/owner"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated &&
+                  (authState?.is_owner || authState?.role === "Owner") ? (
+                  <OwnerLanding onLogout={handleLogout} />
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            >
+              <Route index element={<Navigate to="requests/unread" replace />} />
+              <Route
+                path="requests/unread"
+                element={<CustomerList queue="unread" />}
               />
-            ) : isAuthenticated && !authState?.is_owner ? (
-              <CustomerPortal />
-            ) : (
-              <Navigate
-                to={isAuthenticated ? authenticatedDestination() : "/login"}
-                replace
+              <Route
+                path="requests/under-review"
+                element={<CustomerList queue="under-review" />}
               />
-            )
-          }
-        />
-        <Route path="/install" element={<InstallationGuide />} />
-        <Route path="/download" element={<DownloadPage />} />
-        <Route
-          path="/activation-pending"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : isPendingCustomer ? (
-              <ActivationPending
-                onLogout={handleLogout}
-                isEmailVerified={authState?.is_verified ?? false}
-                showCustomerPortalLink={showCentralPortal}
+              <Route
+                path="requests/rejected"
+                element={<CustomerList queue="rejected" />}
               />
-            ) : (
-              <Navigate to={isAuthenticated ? authenticatedDestination() : "/login"} replace />
-            )
-          }
-        />
-        <Route
-          path="/account-inactive"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : isAuthenticated &&
-              authState?.account_status === "INACTIVE" ? (
-              <InactiveAccount
-                onLogout={handleLogout}
-                showCustomerPortalLink={showCentralPortal}
+              <Route
+                path="customers"
+                element={<CustomerList queue="customers" />}
               />
-            ) : (
-              <Navigate to={isAuthenticated ? authenticatedDestination() : "/login"} replace />
-            )
-          }
-        />
-        <Route
-          path="/owner"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : isAuthenticated &&
-              (authState?.is_owner || authState?.role === "Owner") ? (
-              <OwnerLanding onLogout={handleLogout} />
-            ) : (
-              <Navigate to={isAuthenticated ? authenticatedDestination() : "/login"} replace />
-            )
-          }
-        >
-          <Route index element={<Navigate to="requests/unread" replace />} />
-          <Route
-            path="requests/unread"
-            element={<CustomerList queue="unread" />}
-          />
-          <Route
-            path="requests/under-review"
-            element={<CustomerList queue="under-review" />}
-          />
-          <Route
-            path="requests/rejected"
-            element={<CustomerList queue="rejected" />}
-          />
-          <Route path="customers" element={<CustomerList queue="customers" />} />
-          <Route
-            path="customers/:customerProfileId"
-            element={<CustomerDetails />}
-          />
-        </Route>
-        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-        <Route path="/terms-of-service" element={<TermsOfService />} />
-        <Route path="/docs" element={<Documentation />} />
-        <Route path="/support" element={<Support />} />
-        <Route path="/contact" element={<Contact />} />
-        <Route
-          path="/"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : isActiveCustomer ? (
-              authenticatedShell
-            ) : isAuthenticated ? (
-              <Navigate to={authenticatedDestination()} replace />
-            ) : (
-              <Navigate to="/login" replace />
-            )
-          }
-        />
-        <Route
-          path="*"
-          element={
-            isResolvingAuth ? (
-              authLoading
-            ) : (
-              <Navigate
-                to={isAuthenticated ? authenticatedDestination() : "/login"}
-                replace
+              <Route
+                path="customers/:customerProfileId"
+                element={<CustomerDetails />}
               />
-            )
-          }
-        />
+              <Route path="updates" element={<UpdateDistribution />} />
+            </Route>
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/terms-of-service" element={<TermsOfService />} />
+            <Route path="/docs" element={<Documentation />} />
+            <Route path="/support" element={<Support />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route
+              path="/"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : isAuthenticated ? (
+                  <Navigate to={authenticatedDestination()} replace />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+            <Route
+              path="*"
+              element={
+                pendingDesktopAuthorizationDestination ? (
+                  <Navigate to={pendingDesktopAuthorizationDestination} replace />
+                ) : isResolvingAuth ? (
+                  authLoading
+                ) : (
+                  <Navigate
+                    to={isAuthenticated ? authenticatedDestination() : "/login"}
+                    replace
+                  />
+                )
+              }
+            />
+          </>
+        )}
       </Routes>
+    </>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
     </BrowserRouter>
   );
 }

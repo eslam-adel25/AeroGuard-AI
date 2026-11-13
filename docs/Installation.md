@@ -54,7 +54,15 @@ npm install
 npm run dev
 ```
 
-3. Build for production.
+3. Keep the Website-Mode Vite server running on port 5173 to serve the customer and owner portal and Desktop authorization page. For a full local stack, use the repository-root launcher:
+
+```powershell
+.\run-aeroguard-dev.ps1
+```
+
+This starts the Legacy Website backend, Website Vite, and then invokes the existing Desktop launcher. The Desktop launcher still performs a read-only preflight of the existing `aeroguard_local` database against the Local ORM schema and migration head. It stops without creating or migrating a database if the Local database is missing or incomplete. Electron reuses the Website server at `http://localhost:5173` for account authorization and serves its Desktop renderer separately at `http://127.0.0.1:5174`. Direct `npm run electron:dev` use from `frontend/` requires the Website-Mode Vite server on port 5173 and `AEROGUARD_LOCAL_DATABASE_URL` to be configured already.
+
+4. Build for production.
 
 ```bash
 npm run build

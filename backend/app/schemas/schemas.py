@@ -12,6 +12,19 @@ class ORMBaseModel(BaseModel):
         class Config:
             orm_mode = True
 
+    @classmethod
+    def model_validate(cls, obj, *args, **kwargs):
+        if hasattr(BaseModel, "model_validate"):
+            return super().model_validate(obj, *args, **kwargs)
+        if isinstance(obj, cls):
+            return obj
+        return cls.from_orm(obj)
+
+    def model_dump(self, *args, **kwargs):
+        if hasattr(BaseModel, "model_dump"):
+            return super().model_dump(*args, **kwargs)
+        return self.dict(*args, **kwargs)
+
 
 # ==========================================
 # 1. قوالب الكاميرات (Section 5)
@@ -289,10 +302,42 @@ class CustomerPortalAccount(BaseModel):
     is_verified: bool
     workflow_status: str
     account_status: str
+    username: Optional[str] = None
+    phone: Optional[str] = None
+    organization: Optional[str] = None
+    registration_date: Optional[datetime] = None
     rejection_message: Optional[str] = None
+    feature_permissions: List["CustomerPortalFeaturePermission"] = Field(
+        default_factory=list
+    )
     subscription: Optional["CustomerPortalSubscription"] = None
     subscriptions: List["CustomerPortalSubscription"] = Field(default_factory=list)
     payments: List["CustomerPortalPayment"] = Field(default_factory=list)
+
+
+class CustomerPortalFeaturePermission(BaseModel):
+    feature_key: str
+    label: str
+    assignment_status: str
+    availability_status: str
+
+
+class CustomerPortalOnboarding(BaseModel):
+    customer_profile_id: UUID
+    full_name: str
+    username: str
+    email: str
+    phone: Optional[str] = None
+    organization: Optional[str] = None
+    registration_date: Optional[datetime] = None
+    is_verified: bool
+    workflow_status: str
+    account_status: str
+    next_action: str
+    rejection_message: Optional[str] = None
+    feature_permissions: List[CustomerPortalFeaturePermission] = Field(
+        default_factory=list
+    )
 
 
 class SubscriptionPlanCreate(BaseModel):
@@ -460,13 +505,17 @@ class CustomerPortalPayment(BaseModel):
     currency: str
     external_reference: str
     customer_note: Optional[str] = None
-    decision_note: Optional[str] = None
     submitted_at: datetime
     decided_at: Optional[datetime] = None
 
 
 if hasattr(CustomerPortalAccount, "model_rebuild"):
     CustomerPortalAccount.model_rebuild()
+else:
+    CustomerPortalAccount.update_forward_refs(
+        CustomerPortalSubscription=CustomerPortalSubscription,
+        CustomerPortalPayment=CustomerPortalPayment,
+    )
 
 
 # ==========================================

@@ -157,7 +157,7 @@ def test_migration_metadata_ownership_and_legacy_history_are_separate():
 
     central_history = ROOT / "alembic_central" / "versions"
     local_history = ROOT / "alembic_local" / "versions"
-    assert len(list(central_history.glob("*.py"))) == 6
+    assert len(list(central_history.glob("*.py"))) == 7
     assert len(list(local_history.glob("*.py"))) == 6
     signing_migration = (
         central_history / "f5d1a2c9b473_central_signing_key_registry.py"

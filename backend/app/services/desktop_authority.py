@@ -52,8 +52,47 @@ def _sha256(value: str) -> str:
 
 
 def central_origin() -> str:
+    development_value = (os.getenv("AEROGUARD_DEV_CENTRAL_ORIGIN") or "").strip()
+    if development_value:
+        environment = (
+            os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or ""
+        ).strip().lower()
+        try:
+            development = urlsplit(development_value)
+            development_port = development.port
+        except ValueError as exc:
+            raise DesktopAuthError(
+                "CENTRAL_ORIGIN_NOT_CONFIGURED",
+                "The development Central origin must be http://127.0.0.1:8000 and is allowed only in development",
+                503,
+            ) from exc
+        if (
+            environment == "development"
+            and development.scheme == "http"
+            and development.hostname == "127.0.0.1"
+            and development_port == 8000
+            and not development.username
+            and not development.password
+            and development.path in {"", "/"}
+            and not development.query
+            and not development.fragment
+        ):
+            return "http://127.0.0.1:8000"
+        raise DesktopAuthError(
+            "CENTRAL_ORIGIN_NOT_CONFIGURED",
+            "The development Central origin must be http://127.0.0.1:8000 and is allowed only in development",
+            503,
+        )
+
     value = (os.getenv("AEROGUARD_CENTRAL_ORIGIN") or "").strip()
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+    except ValueError as exc:
+        raise DesktopAuthError(
+            "CENTRAL_ORIGIN_NOT_CONFIGURED",
+            "A trusted HTTPS Central origin is not configured",
+            503,
+        ) from exc
     if (
         parsed.scheme != "https"
         or not parsed.hostname

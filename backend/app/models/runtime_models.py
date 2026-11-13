@@ -26,6 +26,8 @@ class RuntimeModels:
     CentralRevocationTicket: Any = None
     CentralRevocationEvent: Any = None
     CentralRevocationConnection: Any = None
+    CentralRelease: Any = None
+    CentralUpdatePolicy: Any = None
     LocalIdentityUser: Any = None
     LocalCustomerProfile: Any = None
     LocalFeatureEntitlement: Any = None
@@ -64,6 +66,8 @@ def models_for_profile(profile: str) -> RuntimeModels:
             CentralRevocationTicket,
             CentralRevocationEvent,
             CentralRevocationConnection,
+            CentralRelease,
+            CentralUpdatePolicy,
             User,
         )
 
@@ -88,6 +92,8 @@ def models_for_profile(profile: str) -> RuntimeModels:
             CentralRevocationTicket=CentralRevocationTicket,
             CentralRevocationEvent=CentralRevocationEvent,
             CentralRevocationConnection=CentralRevocationConnection,
+            CentralRelease=CentralRelease,
+            CentralUpdatePolicy=CentralUpdatePolicy,
         )
     if profile == "local":
         from .local import (

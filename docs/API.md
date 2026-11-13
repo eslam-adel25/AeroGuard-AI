@@ -34,6 +34,11 @@ Users and profile
 - POST /api/v1/users/profile/logout-all — revokes all refresh tokens for the current user.
 - Admin-only endpoints exist under /api/v1/users for user management and role lookup.
 
+Customer portal
+
+- GET /api/v1/portal/onboarding — authenticated customers can view their own registration details, persisted email-verification and workflow/account statuses, next action, and customer-visible feature assignments. The profile is resolved through the authenticated user's profile or tenant membership; no profile identifier is accepted. Owner-only notes are excluded.
+- GET /api/v1/portal/account — requires an active `PLATFORM_CUSTOMER` profile and returns customer-visible subscription, license, payment, and feature-assignment details. Pending accounts must use the onboarding endpoint and do not receive active customer resources.
+
 Reports
 
 - GET /api/v1/reports/summary — returns a summary payload for a requested date range.
@@ -57,6 +62,16 @@ Realtime notifications
 
 - WebSocket endpoint: ws://<host>/ws/dashboard?token=<ACCESS_TOKEN>
 - The frontend uses this endpoint to receive ai_event, new_alert, ai_status, alarm_state, and camera_status messages.
+
+Desktop releases and update policy
+
+- GET /api/v1/updates/latest?platform=win32&architecture=x64&channel=stable — returns the newest published, verified signed manifest and the global update policy. When paused or no release exists, `release` is null. No customer selection is required.
+- POST /api/v1/updates/ingest — trusted release-runner endpoint. Requires `Authorization: Bearer <AEROGUARD_RELEASE_UPLOAD_TOKEN>` and a signed manifest. Central validates the Ed25519 signature, version, target, metadata, configured HTTPS R2 origin, artifact length, and SHA-256 before publication.
+- GET /api/v1/owner/updates/policy — Owner-only global pause/mandatory/auto-download/minimum-version/check-interval state.
+- PUT /api/v1/owner/updates/policy — Owner-only global update policy changes; mandatory releases require automatic download.
+- GET /api/v1/owner/updates/releases — Owner-only release history and distribution status.
+- POST /api/v1/owner/updates/releases/{release_id}/retract — Owner-only emergency withdrawal with a reason.
+- `backend/scripts/upload_desktop_release.py <manifest.json> <installer.exe>` is the one-command authorized upload entrypoint. It signs unsigned manifest metadata using the protected release key (or verifies a supplied signature), validates the local artifact and its Authenticode publisher before upload, then invokes Central ingestion. A per-release Owner publish step is not part of the workflow. The separate one-time `backend/scripts/provision_desktop_release_key.py <absolute-key-directory>` tool provisions a dedicated key and emits only public key configuration.
 
 Implementation notes
 

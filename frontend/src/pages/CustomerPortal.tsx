@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import axios from "axios";
 import {
   ArrowRight,
   BookOpen,
@@ -11,17 +12,21 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
-  portalService,
   desktopDeviceService,
   type CustomerPortalAccount as PortalAccount,
+  type CustomerPortalOnboarding,
   type CustomerDesktopDevices,
 } from "../services/api";
+import { portalService } from "../services/portalService";
+
+type PortalView = CustomerPortalOnboarding & Partial<PortalAccount>;
 
 const CustomerPortal = () => {
   const { t, i18n } = useTranslation();
-  const [account, setAccount] = useState<PortalAccount | null>(null);
+  const [account, setAccount] = useState<PortalView | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [failureStatus, setFailureStatus] = useState<number | null>(null);
   const [paymentReference, setPaymentReference] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentNote, setPaymentNote] = useState("");
@@ -47,27 +52,36 @@ const CustomerPortal = () => {
     }
   }, []);
 
-  const loadAccount = useCallback(() => {
+  const loadAccount = useCallback(async () => {
     setLoading(true);
     setFailed(false);
-    void portalService
-      .getAccount()
-      .then(({ data }) => {
-        setAccount(data);
-        if (
-          data.account_status === "ACTIVE" &&
-          data.workflow_status === "PLATFORM_CUSTOMER"
-        ) {
-          void loadDesktopDevices();
-        } else {
-          setDesktopDevices(null);
-        }
-      })
-      .catch((error: unknown) => {
-        console.error("Could not load customer portal account", error);
-        setFailed(true);
-      })
-      .finally(() => setLoading(false));
+    setFailureStatus(null);
+    try {
+      const { data: onboarding } = await portalService.getOnboarding();
+      let accountData: PortalView = onboarding;
+      const isActiveCustomer =
+        onboarding.account_status === "ACTIVE" &&
+        onboarding.workflow_status === "PLATFORM_CUSTOMER";
+      if (isActiveCustomer) {
+        const { data: activeAccount } = await portalService.getAccount();
+        accountData = { ...onboarding, ...activeAccount };
+      }
+      setAccount(accountData);
+      if (isActiveCustomer) {
+        void loadDesktopDevices();
+      } else {
+        setDesktopDevices(null);
+      }
+    } catch (error: unknown) {
+      console.error("Could not load customer portal account", error);
+      setAccount(null);
+      setFailureStatus(
+        axios.isAxiosError(error) ? (error.response?.status ?? null) : null,
+      );
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
   }, [loadDesktopDevices]);
 
   const pendingSubscription = account?.subscriptions?.find(
@@ -138,6 +152,39 @@ const CustomerPortal = () => {
     return labels[status] ?? status;
   };
 
+  const nextActionLabel = (action: string) => {
+    const labels: Record<string, string> = {
+      VERIFY_EMAIL: t("customerPortal.actionVerifyEmail"),
+      WAIT_FOR_OWNER: t("customerPortal.actionWaitForOwner"),
+      OPEN_PORTAL: t("customerPortal.actionOpenPortal"),
+      CONTACT_SUPPORT: t("customerPortal.actionContactSupport"),
+    };
+    return labels[action] ?? action;
+  };
+
+  const permissionStatusLabel = (status: string) => {
+    const labels: Record<string, string> = {
+      assigned: t("customerPortal.permissionAssigned"),
+      disabled: t("customerPortal.permissionDisabled"),
+      unassigned: t("customerPortal.permissionUnassigned"),
+      available: t("customerPortal.featureAvailable"),
+      unavailable: t("customerPortal.featureUnavailable"),
+    };
+    return labels[status] ?? status;
+  };
+
+  const featureLabel = (key: string, fallback: string) => {
+    const labels: Record<string, string> = {
+      dashboard: t("customerPortal.featureDashboard"),
+      cameras: t("customerPortal.featureCameras"),
+      analytics: t("customerPortal.featureAnalytics"),
+      alerts: t("customerPortal.featureAlerts"),
+      profile: t("customerPortal.featureProfile"),
+      settings: t("customerPortal.featureSettings"),
+    };
+    return labels[key] ?? fallback;
+  };
+
   return (
     <main className="min-h-screen bg-[#07111f] px-5 py-10 text-slate-100 sm:px-8 lg:px-12">
       <div className="mx-auto max-w-5xl">
@@ -153,9 +200,10 @@ const CustomerPortal = () => {
               {t("customerPortal.intro")}
             </p>
           </div>
-          {account?.account_status === "ACTIVE" && (
+          {account?.account_status === "ACTIVE" &&
+            account.workflow_status === "PLATFORM_CUSTOMER" && (
             <Link
-              to="/"
+              to="/download"
               className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/5"
             >
               {t("customerPortal.openPlatform")}
@@ -181,11 +229,15 @@ const CustomerPortal = () => {
           ) : failed ? (
             <div className="mt-6" role="alert">
               <p className="text-sm text-rose-300">
-                {t("customerPortal.loadFailed")}
+                {failureStatus === 401
+                  ? t("customerPortal.authenticationRequired")
+                  : failureStatus === 403
+                    ? t("customerPortal.accessDenied")
+                    : t("customerPortal.loadFailed")}
               </p>
               <button
                 type="button"
-                onClick={loadAccount}
+                onClick={() => void loadAccount()}
                 className="mt-4 rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold text-white hover:bg-white/5"
               >
                 {t("customerPortal.retry")}
@@ -206,6 +258,42 @@ const CustomerPortal = () => {
                   </dt>
                   <dd className="mt-1 break-all text-white">{account.email}</dd>
                 </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    {t("customerPortal.username")}
+                  </dt>
+                  <dd className="mt-1 break-words text-white">{account.username}</dd>
+                </div>
+                {account.phone && (
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      {t("customerPortal.phone")}
+                    </dt>
+                    <dd className="mt-1 break-words text-white">{account.phone}</dd>
+                  </div>
+                )}
+                {account.organization && (
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      {t("customerPortal.organization")}
+                    </dt>
+                    <dd className="mt-1 break-words text-white">
+                      {account.organization}
+                    </dd>
+                  </div>
+                )}
+                {account.registration_date && (
+                  <div>
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      {t("customerPortal.registrationDate")}
+                    </dt>
+                    <dd className="mt-1 text-white">
+                      {new Date(account.registration_date).toLocaleDateString(
+                        i18n.language,
+                      )}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                     {t("customerPortal.customerId")}
@@ -240,6 +328,14 @@ const CustomerPortal = () => {
                     {accountLabel(account.account_status)}
                   </dd>
                 </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    {t("customerPortal.nextAction")}
+                  </dt>
+                  <dd className="mt-1 text-white">
+                    {nextActionLabel(account.next_action)}
+                  </dd>
+                </div>
               </dl>
               {account.workflow_status === "REJECTED" ? (
                 <div
@@ -253,6 +349,11 @@ const CustomerPortal = () => {
                     </p>
                   )}
                 </div>
+              ) : !account.is_verified ||
+                account.workflow_status === "AWAITING_EMAIL_VERIFICATION" ? (
+                <p className="mt-6 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-6 text-amber-100">
+                  {t("customerPortal.verificationNotice")}
+                </p>
               ) : account.account_status === "PENDING" ? (
                 <p className="mt-6 rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm leading-6 text-amber-100">
                   {t("customerPortal.pendingNotice")}
@@ -266,6 +367,36 @@ const CustomerPortal = () => {
             </>
           ) : null}
         </section>
+
+        {account && (
+          <section className="mt-6 rounded-2xl border border-white/10 bg-[#0d1d2f] p-6 sm:p-8">
+            <h2 className="text-xl font-semibold">
+              {t("customerPortal.permissions")}
+            </h2>
+            {account.feature_permissions?.length ? (
+              <ul className="mt-4 divide-y divide-white/10">
+                {account.feature_permissions.map((permission) => (
+                  <li
+                    key={permission.feature_key}
+                    className="flex flex-wrap justify-between gap-2 py-3 text-sm"
+                  >
+                    <span className="font-medium text-white">
+                      {featureLabel(permission.feature_key, permission.label)}
+                    </span>
+                    <span className="text-slate-300">
+                      {permissionStatusLabel(permission.assignment_status)} ·{" "}
+                      {permissionStatusLabel(permission.availability_status)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 text-sm text-slate-300">
+                {t("customerPortal.noPermissions")}
+              </p>
+            )}
+          </section>
+        )}
 
         {account && (account.subscriptions?.length || account.payments?.length) ? (
           <section className="mt-6 rounded-2xl border border-white/10 bg-[#0d1d2f] p-6 sm:p-8">
@@ -325,7 +456,6 @@ const CustomerPortal = () => {
                   {(account.payments ?? []).map((payment) => (
                     <li key={payment.payment_id} className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-2">
                       <span>{payment.status} · {payment.amount} {payment.currency} · {payment.external_reference}</span>
-                      {payment.decision_note && <span>{payment.decision_note}</span>}
                     </li>
                   ))}
                 </ul>

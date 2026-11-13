@@ -27,6 +27,9 @@ Pillow==10.0.1
 # File Uploads / Forms
 python-multipart==0.0.6
 
+# Short-lived private R2 download URLs
+boto3==1.35.99
+
 # Websockets / Real-time
 websockets==11.0.3
 
