@@ -2,13 +2,13 @@ import bcrypt
 from datetime import datetime, timedelta, timezone
 from jose import jwt
 import os
-from dotenv import load_dotenv
 import secrets
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional, Any
+from .runtime_profile import load_profile_environment
 
-load_dotenv()
+load_profile_environment()
 
 DEFAULT_SECRET = "super_secret"
 DEFAULT_DEMO_ACCOUNT_PASSWORD = "admin123"

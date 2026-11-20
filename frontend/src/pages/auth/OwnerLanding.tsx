@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ChevronLeft,
@@ -9,11 +9,12 @@ import {
   LogOut,
   Menu,
   MessageSquareWarning,
+  PackageCheck,
   Shield,
   UsersRound,
   X,
 } from "lucide-react";
-import LanguageSwitcher from "../../components/LanguageSwitcher";
+import WebsiteHeader from "../../components/WebsiteHeader";
 
 interface OwnerLandingProps {
   onLogout: () => void;
@@ -24,16 +25,22 @@ const navigation = [
   { to: "/owner/requests/under-review", label: "owner.navigation.underReview", icon: ClipboardList },
   { to: "/owner/requests/rejected", label: "owner.navigation.rejected", icon: MessageSquareWarning },
   { to: "/owner/customers", label: "owner.navigation.customers", icon: UsersRound },
+  { to: "/owner/updates", label: "owner.navigation.updates", icon: PackageCheck },
 ];
 
 const OWNER_SIDEBAR_STORAGE_KEY = "aeroguard_owner_sidebar_state";
 
 const OwnerLanding = ({ onLogout }: OwnerLandingProps) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [isCollapsed, setIsCollapsed] = useState(
     () => localStorage.getItem(OWNER_SIDEBAR_STORAGE_KEY) === "collapsed",
   );
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const handleOwnerLogout = async () => {
+    await onLogout();
+    navigate("/login", { replace: true });
+  };
 
   useEffect(() => {
     localStorage.setItem(
@@ -138,7 +145,7 @@ const OwnerLanding = ({ onLogout }: OwnerLandingProps) => {
         </nav>
         <button
           type="button"
-          onClick={onLogout}
+          onClick={handleOwnerLogout}
           title={isCollapsed ? t("owner.navigation.logout") : undefined}
           aria-label={t("owner.navigation.logout")}
           className={`mt-auto flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-gray-400 hover:bg-white/5 hover:text-white ${
@@ -153,29 +160,37 @@ const OwnerLanding = ({ onLogout }: OwnerLandingProps) => {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-white/10 px-5 py-4 md:px-8">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsMobileOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-300 transition hover:bg-white/5 hover:text-white md:hidden"
-              aria-label={t("owner.navigation.open")}
-              aria-controls="owner-sidebar"
-              aria-expanded={isMobileOpen}
-              title={t("owner.navigation.open")}
-            >
-              <Menu size={20} />
-            </button>
-            <LayoutDashboard size={20} className="text-[#adc6ff] md:hidden" />
-            <span className="font-semibold md:hidden">{t("owner.header")}</span>
-          </div>
-          <div className="flex items-center gap-4">
+        <WebsiteHeader
+          variant="owner"
+          onLogout={handleOwnerLogout}
+          leftContent={
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsMobileOpen(true)}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-300 transition hover:bg-white/5 hover:text-white md:hidden"
+                aria-label={t("owner.navigation.open")}
+                aria-controls="owner-sidebar"
+                aria-expanded={isMobileOpen}
+                title={t("owner.navigation.open")}
+              >
+                <Menu size={20} />
+              </button>
+              <LayoutDashboard
+                size={20}
+                className="text-[#adc6ff] md:hidden"
+              />
+              <span className="font-semibold md:hidden">
+                {t("owner.header")}
+              </span>
+            </div>
+          }
+          rightContent={
             <div className="hidden text-sm text-gray-400 md:block">
               {t("owner.customerAdministration")}
             </div>
-            <LanguageSwitcher />
-          </div>
-        </header>
+          }
+        />
         <main className="flex-1 overflow-y-auto p-5 md:p-8">
           <Outlet />
         </main>

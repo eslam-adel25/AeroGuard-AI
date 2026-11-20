@@ -3,9 +3,9 @@ import os
 import smtplib
 import socket
 from email.message import EmailMessage
-from dotenv import load_dotenv
+from .runtime_profile import load_profile_environment
 
-load_dotenv()
+load_profile_environment()
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,7 @@ def _get_smtp_config() -> dict:
         "password": os.getenv("SMTP_PASSWORD") or os.getenv("SMTP_PASS"),
         "from_address": os.getenv("MAIL_FROM") or os.getenv("EMAIL_FROM") or "no-reply@aeroguard.local",
         "from_name": os.getenv("MAIL_FROM_NAME", "AeroGuard AI"),
-        "frontend_base": os.getenv("FRONTEND_BASE", "http://localhost:5173"),
+        "frontend_base": os.getenv("FRONTEND_BASE", "http://localhost:5174"),
         "verification_expire_minutes": int(os.getenv("EMAIL_VERIFICATION_EXPIRE_MINUTES", "15")),
     }
 

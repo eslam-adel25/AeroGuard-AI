@@ -5,10 +5,11 @@ const http = require("node:http");
 const path = require("node:path");
 const { getApiPort } = require("./runtime-config.cjs");
 
-const websiteOrigin = "http://localhost:5173";
-const websiteApiOrigin = "http://127.0.0.1:8000";
+const websiteOrigin = "http://localhost:5174";
+const websiteApiOrigin = "http://127.0.0.1:8002";
+const centralApiOrigin = "http://127.0.0.1:8000";
 const desktopHost = "127.0.0.1";
-const desktopPort = 5174;
+const desktopPort = 5175;
 const desktopServerUrl = `http://${desktopHost}:${desktopPort}`;
 const frontendRoot = path.resolve(__dirname, "..");
 
@@ -18,7 +19,7 @@ function createDevelopmentEnvironment(source = process.env) {
     ENVIRONMENT: source.ENVIRONMENT || "development",
     AEROGUARD_API_PORT: String(getApiPort(source)),
     AEROGUARD_DEV_CENTRAL_ORIGIN:
-      source.AEROGUARD_DEV_CENTRAL_ORIGIN || websiteApiOrigin,
+      source.AEROGUARD_DEV_CENTRAL_ORIGIN || centralApiOrigin,
     AEROGUARD_DEV_SERVER_URL: desktopServerUrl,
     AEROGUARD_DEV_PORTAL_ORIGIN: websiteOrigin,
   };
@@ -95,7 +96,7 @@ async function waitForWebsite() {
   }
   throw new Error(
     `Local Website server is unavailable at ${websiteOrigin}. ` +
-      "Start the Website with `npm run dev -- --host 127.0.0.1 --port 5173` " +
+      "Start the Website with `npm run dev -- --host 127.0.0.1 --port 5174` " +
       `before starting Desktop. ${lastError?.message || ""}`.trim(),
   );
 }
@@ -120,10 +121,10 @@ async function verifyWebsiteBackend(baseUrl = websiteApiOrigin) {
     health.runtime_profile !== "legacy" ||
     health.database_name !== "aeroguard_db" ||
     health.api_routes_ready !== true ||
-    health.central_identity_issuer !== websiteApiOrigin
+    health.central_identity_issuer !== centralApiOrigin
   ) {
     throw new Error(
-      "Port 8000 is not a ready Legacy Website Backend connected to aeroguard_db with the expected local Central issuer.",
+      "Port 8002 is not a ready Legacy Website Backend connected to aeroguard_db with the expected local Central issuer.",
     );
   }
 

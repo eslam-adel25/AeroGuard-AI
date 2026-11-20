@@ -22,10 +22,13 @@ class RuntimeModels:
     CentralDevice: Any = None
     CentralOAuthCode: Any = None
     CentralDpopProof: Any = None
+    CentralLegacyAssertionJti: Any = None
     CentralLocalExchangeTicket: Any = None
     CentralRevocationTicket: Any = None
     CentralRevocationEvent: Any = None
     CentralRevocationConnection: Any = None
+    CentralRelease: Any = None
+    CentralUpdatePolicy: Any = None
     LocalIdentityUser: Any = None
     LocalCustomerProfile: Any = None
     LocalFeatureEntitlement: Any = None
@@ -60,10 +63,13 @@ def models_for_profile(profile: str) -> RuntimeModels:
             CentralDevice,
             CentralOAuthCode,
             CentralDpopProof,
+            CentralLegacyAssertionJti,
             CentralLocalExchangeTicket,
             CentralRevocationTicket,
             CentralRevocationEvent,
             CentralRevocationConnection,
+            CentralRelease,
+            CentralUpdatePolicy,
             User,
         )
 
@@ -84,10 +90,13 @@ def models_for_profile(profile: str) -> RuntimeModels:
             CentralDevice=CentralDevice,
             CentralOAuthCode=CentralOAuthCode,
             CentralDpopProof=CentralDpopProof,
+            CentralLegacyAssertionJti=CentralLegacyAssertionJti,
             CentralLocalExchangeTicket=CentralLocalExchangeTicket,
             CentralRevocationTicket=CentralRevocationTicket,
             CentralRevocationEvent=CentralRevocationEvent,
             CentralRevocationConnection=CentralRevocationConnection,
+            CentralRelease=CentralRelease,
+            CentralUpdatePolicy=CentralUpdatePolicy,
         )
     if profile == "local":
         from .local import (

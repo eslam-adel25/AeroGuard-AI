@@ -8,24 +8,29 @@ const {
   safeStorage,
   session,
   powerMonitor,
+  Notification,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const http = require("node:http");
 const net = require("node:net");
 const { spawn, execFileSync } = require("node:child_process");
 const {
+  getCentralOrigin: resolveCentralOrigin,
   getApiPort,
   getBackendEnvironment,
   getPersistentDataRoot,
 } = require("./runtime-config.cjs");
 const {
+  createDesktopAuthorizationUrl,
+  getDesktopUpdateConfig,
   getPortalOrigin,
-  getPortalUrl,
   installExternalNavigationHandlers,
 } = require("./portal-config.cjs");
 const { getOrCreateDeviceIdentity } = require("./device-identity.cjs");
 const { createSecureStore } = require("./secure-store.cjs");
+const { createPostgresRuntime } = require("./postgres-runtime.cjs");
 const { createDpopProof, createPkceTransaction } = require("./dpop.cjs");
 const { waitForAuthorizationCallback } = require("./oauth-callback.cjs");
 const { createRevocationClient } = require("./revocation-client.cjs");
@@ -36,20 +41,57 @@ function localAuthorization(token) {
 }
 const APP_NAME = "AeroGuard";
 app.setName(APP_NAME);
-const DATA_ROOT = getPersistentDataRoot(
-  process.env,
-  app.getPath("appData")
-);
+const DATA_ROOT = getPersistentDataRoot(process.env, app.getPath("appData"), {
+  isPackaged: app.isPackaged,
+});
 const UPLOAD_ROOT = path.join(DATA_ROOT, "uploads");
 const LOG_ROOT = path.join(DATA_ROOT, "logs");
 fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
 fs.mkdirSync(LOG_ROOT, { recursive: true });
 app.setPath("userData", DATA_ROOT);
 process.env.AEROGUARD_DATA_DIR = DATA_ROOT;
+const updateHealthArgument = process.argv.find((argument) =>
+  argument.startsWith("--aeroguard-update-health="),
+);
+const updateHealthMatch = updateHealthArgument &&
+  /^--aeroguard-update-health=([a-f0-9]{64}):(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.exec(
+    updateHealthArgument,
+  );
+function confirmUpdateHealth(match) {
+  if (!match || app.getVersion() !== match[0].split(":").pop()) return;
+  const markerPath = path.join(
+    DATA_ROOT,
+    "updates",
+    "recovery",
+    `health-${match[1]}.marker`,
+  );
+  try {
+    fs.writeFileSync(markerPath, match[1], { flag: "wx" });
+  } catch (error) {
+    console.error("[AeroGuard] Could not confirm update health:", error);
+  }
+}
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+app.on("second-instance", (_event, commandLine) => {
+  const argument = commandLine.find((value) =>
+    value.startsWith("--aeroguard-update-health="),
+  );
+  const match = argument &&
+    /^--aeroguard-update-health=([a-f0-9]{64}):(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.exec(
+      argument,
+    );
+  confirmUpdateHealth(match);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
 const API_PORT = getApiPort(process.env);
 const DEV_SERVER_URL =
   process.env.AEROGUARD_DEV_SERVER_URL ||
-  "http://127.0.0.1:5173";
+  "http://127.0.0.1:5175";
 const API_BASE_URL = `http://127.0.0.1:${API_PORT}`;
 const PORTAL_URL_OPTIONS = {
   env: process.env,
@@ -72,6 +114,10 @@ const BACKEND_PYTHON = path.join(
 let mainWindow = null;
 let backendChild = null;
 let backendSpawnError = null;
+let postgresConnectionString = null;
+let localPostgresRuntime = null;
+let quitAfterRuntimeShutdown = false;
+let runtimeShutdownPromise = null;
 let desktopCredentials = null;
 let desktopLocalAccessToken = null;
 let desktopConnectPromise = null;
@@ -84,9 +130,54 @@ let desktopLicenseSyncError = null;
 let desktopRevocationClient = null;
 let desktopLicenseSyncTimer = null;
 let desktopLicenseSyncInFlight = null;
+let desktopUpdateTimer = null;
+let desktopUpdateCheckInFlight = null;
+let desktopAppQuitting = false;
+function getUpdateTrustConfiguration() {
+  try {
+    const config = getDesktopUpdateConfig(PORTAL_URL_OPTIONS);
+    if (!config.origin.startsWith("https://")) {
+      console.warn("[AeroGuard] Automatic updates require a configured HTTPS Central origin.");
+      return {
+        updateOrigin: getPortalOrigin({ env: {}, isPackaged: true }),
+        trustedArtifactOrigins: [],
+        trustedKeys: Object.freeze({}),
+        trustedPublisherThumbprint: null,
+        channel: "stable",
+      };
+    }
+    const trustedKeys = Object.fromEntries(
+      Object.entries(config.signingKeys).map(([keyId, key]) => [
+        keyId,
+        crypto.createPublicKey({
+          key: Buffer.from(key, "base64"),
+          format: "der",
+          type: "spki",
+        }),
+      ]),
+    );
+    return {
+      updateOrigin: config.origin,
+      trustedArtifactOrigins: config.artifactOrigins,
+      trustedKeys,
+      trustedPublisherThumbprint: config.publisherThumbprint,
+      channel: config.channel,
+    };
+  } catch (error) {
+    console.error("[AeroGuard] Desktop updates are disabled by invalid trust configuration:", error);
+    return {
+      updateOrigin: getPortalOrigin({ env: {}, isPackaged: true }),
+      trustedArtifactOrigins: [],
+      trustedKeys: Object.freeze({}),
+      trustedPublisherThumbprint: null,
+      channel: "stable",
+    };
+  }
+}
 const updateManager = createUpdateManager({
   app,
   currentVersion: app.getVersion(),
+  ...getUpdateTrustConfiguration(),
   onProgress: (progress) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("aeroguard:update-progress", progress);
@@ -99,27 +190,119 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let notifiedUpdateVersion = null;
+
+function publishUpdateStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("aeroguard:update-status", status);
+  }
+}
+
+function notifyUpdateAvailable(status) {
+  if (!Notification.isSupported() || notifiedUpdateVersion === status.availableVersion) {
+    return;
+  }
+  notifiedUpdateVersion = status.availableVersion;
+  const notification = new Notification({
+    title: `AeroGuard AI ${status.availableVersion} is available`,
+    body: [
+      status.mandatory
+        ? "Required update. Installation requires confirmation."
+        : "Optional update. You can defer installation.",
+      status.releaseNotes || "",
+    ].filter(Boolean).join("\n"),
+  });
+  notification.on("click", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  notification.show();
+}
+
+async function requestUpdateInstallation() {
+  const status = updateManager.getStatus();
+  if (status.state !== "STAGED" || status.installationBlocked) {
+    throw new Error("No publisher-verified staged update is ready to install.");
+  }
+  const mandatory = status.mandatory;
+  const choice = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    title: `Install AeroGuard AI ${status.availableVersion}`,
+    message: mandatory
+      ? "A required AeroGuard update is ready."
+      : "A verified AeroGuard update is ready.",
+    detail:
+      "AeroGuard will close and restart. Active camera processing will stop during installation. Customer data remains in its separate local data directory.",
+    buttons: mandatory
+      ? ["Install and restart", "Quit AeroGuard AI"]
+      : ["Install and restart", "Later"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (choice.response === 0) return updateManager.install();
+  if (mandatory) app.quit();
+  return status;
+}
+
+async function checkDesktopUpdate() {
+  if (desktopUpdateCheckInFlight) return desktopUpdateCheckInFlight;
+  desktopUpdateCheckInFlight = (async () => {
+    try {
+      const status = await updateManager.check();
+      publishUpdateStatus(status);
+      if (status.state !== "UPDATE_AVAILABLE") return status;
+      notifyUpdateAvailable(status);
+      const currentStatus = updateManager.getStatus();
+      if (
+        status.autoDownload &&
+        !(currentStatus.state === "STAGED" &&
+          currentStatus.availableVersion === status.availableVersion)
+      ) {
+        const staged = await updateManager.stage();
+        publishUpdateStatus(staged);
+        if (staged.mandatory) {
+          await requestUpdateInstallation();
+        }
+        return staged;
+      }
+      return status;
+    } catch (error) {
+      console.error("[AeroGuard] Automatic Desktop update check failed:", error);
+      const status = updateManager.getStatus();
+      publishUpdateStatus(status);
+      return status;
+    } finally {
+      desktopUpdateCheckInFlight = null;
+      const interval = updateManager.getStatus().checkIntervalSeconds;
+      const delayMs = Number.isInteger(interval) && interval >= 900
+        ? interval * 1000
+        : DEFAULT_UPDATE_CHECK_INTERVAL_MS;
+      if (!desktopAppQuitting) {
+        if (desktopUpdateTimer) clearTimeout(desktopUpdateTimer);
+        desktopUpdateTimer = setTimeout(() => {
+          desktopUpdateTimer = null;
+          void checkDesktopUpdate();
+        }, delayMs);
+      }
+    }
+  })();
+  return desktopUpdateCheckInFlight;
+}
+
+function startDesktopUpdateScheduler() {
+  void checkDesktopUpdate();
+}
+
 function getCentralOrigin() {
-  const configuredOrigin =
-    process.env.AEROGUARD_CENTRAL_ORIGIN?.trim() ||
-    getPortalOrigin(PORTAL_URL_OPTIONS);
-  let url;
-  try {
-    url = new URL(configuredOrigin);
-  } catch {
-    throw new Error("AEROGUARD_CENTRAL_ORIGIN must be a valid HTTPS origin.");
-  }
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  ) {
-    throw new Error("AEROGUARD_CENTRAL_ORIGIN must be a valid HTTPS origin.");
-  }
-  return url.origin;
+  return resolveCentralOrigin(process.env, {
+    isPackaged: app.isPackaged,
+    productionOrigin: getPortalOrigin({ env: process.env, isPackaged: true }),
+  });
 }
 
 function requestJson(value, { method = "GET", headers = {}, body, timeout = 12000 } = {}) {
@@ -569,15 +752,15 @@ async function restoreDesktopSession() {
 }
 
 function createAuthorizationUrl({ redirectUri, transaction, deviceJwk }) {
-  const url = new URL(getPortalUrl("desktopAuthorize", PORTAL_URL_OPTIONS));
-  url.searchParams.set("client_id", "aeroguard-desktop");
-  url.searchParams.set("redirect_uri", redirectUri);
-  url.searchParams.set("state", transaction.state);
-  url.searchParams.set("code_challenge", transaction.challenge);
-  url.searchParams.set("code_challenge_method", transaction.method);
-  url.searchParams.set("device_public_jwk", JSON.stringify(deviceJwk));
-  url.searchParams.set("app_version", app.getVersion());
-  return url.toString();
+  return createDesktopAuthorizationUrl(
+    {
+      redirectUri,
+      transaction,
+      deviceJwk,
+      appVersion: app.getVersion(),
+    },
+    PORTAL_URL_OPTIONS,
+  );
 }
 
 async function connectDesktopAccount() {
@@ -656,7 +839,7 @@ async function connectDesktopAccount() {
 function inspectApi() {
   return new Promise((resolve) => {
     const request = http.get(
-      new URL("/openapi.json", API_BASE_URL),
+      new URL("/health/ready", API_BASE_URL),
       { timeout: 1500 },
       (response) => {
         let body = "";
@@ -670,10 +853,12 @@ function inspectApi() {
             return;
           }
           try {
-            const spec = JSON.parse(body);
+            const health = JSON.parse(body);
             resolve(
-              spec.info?.title === "AeroGuard AI API" &&
-              spec.info?.["x-aeroguard-runtime-profile"] === "local"
+              health.status === "ok" &&
+              health.runtime_profile === "local" &&
+              health.database_name === "aeroguard_local" &&
+              health.api_routes_ready === true
                 ? { kind: "ready" }
                 : { kind: "occupied" }
             );
@@ -697,15 +882,20 @@ function inspectApi() {
     });
   });
 }
-async function ensureBackendReady() {
+async function ensureBackendReady({ initializeLocalSchema = false } = {}) {
   const current = await inspectApi();
   if (current.kind === "ready") {
+    if (initializeLocalSchema) {
+      throw new Error(
+        "A Local FastAPI service already occupies the Desktop API port during first-time database setup."
+      );
+    }
     console.log("[AeroGuard] Reusing existing FastAPI process.");
     return;
   }
   if (current.kind === "occupied") {
     throw new Error(
-      `Port ${API_PORT} is occupied by a service that is not AeroGuard API.`
+      `Port ${API_PORT} is occupied by a service that is not a ready Local AeroGuard API.`
     );
   }
   if (current.kind === "error") {
@@ -728,7 +918,7 @@ async function ensureBackendReady() {
         `Packaged AeroGuard backend not found: ${backendCommand}`
       );
     }
-    backendArgs = [];
+    backendArgs = initializeLocalSchema ? ["--initialize-local-schema"] : [];
     backendCwd = path.dirname(backendCommand);
     logName = "backend-runtime.log";
   } else {
@@ -774,12 +964,41 @@ async function ensureBackendReady() {
   );
   try {
     const backendEnvironment = getBackendEnvironment(
-      process.env,
+      {
+        ...process.env,
+        AEROGUARD_LOCAL_DATABASE_URL: postgresConnectionString,
+      },
       BACKEND_ROOT,
       DATA_ROOT,
       API_PORT,
     );
     backendEnvironment.AEROGUARD_CENTRAL_ORIGIN = getCentralOrigin();
+    if (!app.isPackaged && process.env.AEROGUARD_DEV_CENTRAL_ORIGIN) {
+      backendEnvironment.AEROGUARD_DEV_CENTRAL_ORIGIN = getCentralOrigin();
+    } else {
+      delete backendEnvironment.AEROGUARD_DEV_CENTRAL_ORIGIN;
+    }
+    if (initializeLocalSchema && !usePackagedBackend) {
+      const repositoryRoot = path.resolve(__dirname, "..", "..");
+      execFileSync(
+        backendCommand,
+        [
+          "-m",
+          "alembic",
+          "-c",
+          path.join(repositoryRoot, "alembic-local.ini"),
+          "upgrade",
+          "head",
+        ],
+        {
+          cwd: repositoryRoot,
+          env: backendEnvironment,
+          windowsHide: true,
+          stdio: "ignore",
+          timeout: 120000,
+        },
+      );
+    }
     backendChild = spawn(backendCommand, backendArgs, {
       cwd: backendCwd,
       env: backendEnvironment,
@@ -1159,6 +1378,9 @@ function createMainWindow() {
   window.once("ready-to-show", () => {
     window.show();
   });
+  window.webContents.once("did-finish-load", () => {
+    confirmUpdateHealth(updateHealthMatch);
+  });
   installExternalNavigationHandlers(window.webContents, {
     shell,
     portalOptions: PORTAL_URL_OPTIONS,
@@ -1204,8 +1426,9 @@ function registerDesktopIpc() {
     if (!isTrustedSender(event)) throw new Error("Untrusted Desktop IPC sender.");
     try {
       return await operation();
-    } catch {
-      return updateManager.getStatus();
+    } catch (error) {
+      console.error("[AeroGuard] Desktop update operation failed:", error);
+      throw error;
     }
   };
   ipcMain.handle("aeroguard:connect-account", async (event) => {
@@ -1287,6 +1510,8 @@ function registerDesktopIpc() {
     runUpdateOperation(event, () => updateManager.check()));
   ipcMain.handle("aeroguard:update-download", (event) =>
     runUpdateOperation(event, () => updateManager.stage()));
+  ipcMain.handle("aeroguard:update-install", (event) =>
+    runUpdateOperation(event, requestUpdateInstallation));
   const uiUrl = new URL(internalUiOrigin());
   if (!["127.0.0.1", "localhost", "::1"].includes(uiUrl.hostname)) {
     throw new Error("Desktop authentication requires a loopback UI origin.");
@@ -1330,7 +1555,13 @@ function registerDesktopIpc() {
   );
 }
 
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+  if (quitAfterRuntimeShutdown) return;
+  event.preventDefault();
+  if (runtimeShutdownPromise) return;
+  desktopAppQuitting = true;
+  if (desktopUpdateTimer) clearTimeout(desktopUpdateTimer);
+  desktopUpdateTimer = null;
   void updateManager.cancel();
   stopDesktopRevocationClient();
   stopDesktopLicenseScheduler();
@@ -1341,21 +1572,59 @@ app.on("before-quit", () => {
     productionUiServer = null;
   }
   stopOwnedBackend();
+  runtimeShutdownPromise = (async () => {
+    try {
+      if (localPostgresRuntime) localPostgresRuntime.stop();
+    } catch (error) {
+      console.error("[AeroGuard] Could not stop bundled PostgreSQL safely:", error);
+      dialog.showErrorBox(
+        "AeroGuard shutdown issue",
+        "The bundled PostgreSQL server did not stop cleanly. Customer data was not removed."
+      );
+    } finally {
+      quitAfterRuntimeShutdown = true;
+      app.quit();
+    }
+  })();
 });
 powerMonitor.on("resume", () => {
+  void checkDesktopUpdate();
   if (desktopCredentials?.access_token && desktopLocalAccessToken) {
     scheduleDesktopLicenseSync(0);
   }
 });
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) return;
   try {
-    await ensureBackendReady();
+    const postgresRuntimeRoot = app.isPackaged
+      ? path.join(process.resourcesPath, "PostgreSQL")
+      : path.resolve(__dirname, "..", "installer-resources", "PostgreSQL");
+    localPostgresRuntime = createPostgresRuntime({
+      runtimeRoot: postgresRuntimeRoot,
+      dataRoot: path.join(DATA_ROOT, "postgres-data"),
+      installRoot: app.isPackaged ? path.dirname(process.execPath) : null,
+      enforceDataDirectoryIsolation: app.isPackaged,
+      credentialStore: createSecureStore({
+        safeStorage,
+        userDataPath: DATA_ROOT,
+        fileName: "postgres-credentials.bin",
+      }),
+    });
+    const postgres = await localPostgresRuntime.start();
+    postgresConnectionString = postgres.connectionString;
+    await ensureBackendReady({
+      initializeLocalSchema: !postgres.schemaInitialized,
+    });
+    if (!postgres.schemaInitialized) {
+      localPostgresRuntime.markSchemaInitialized();
+    }
     await restoreDesktopSession();
     if (app.isPackaged) {
       await startProductionUiServer();
     }
     registerDesktopIpc();
     createMainWindow();
+    startDesktopUpdateScheduler();
   } catch (error) {
     console.error("[AeroGuard] Startup failed:", error);
     dialog.showErrorBox(

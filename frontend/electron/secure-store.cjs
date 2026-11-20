@@ -3,8 +3,16 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-function createSecureStore({ safeStorage, userDataPath, fsApi = fs }) {
-  const storePath = path.join(userDataPath, "desktop-auth.bin");
+function createSecureStore({
+  safeStorage,
+  userDataPath,
+  fileName = "desktop-auth.bin",
+  fsApi = fs,
+}) {
+  if (path.basename(fileName) !== fileName) {
+    throw new Error("Secure storage file name must not contain a path.");
+  }
+  const storePath = path.join(userDataPath, fileName);
 
   function read() {
     if (!safeStorage || !safeStorage.isEncryptionAvailable()) {

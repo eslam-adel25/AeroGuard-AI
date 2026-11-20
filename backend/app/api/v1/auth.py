@@ -367,7 +367,11 @@ def login(payload: UserLogin, db: Session = Depends(get_db), request: Request = 
     normalized_username = (payload.username or "").strip()
     user = db.query(User).filter(User.username == normalized_username).first()
 
-    if not user or not verify_password(payload.password, user.password_hash):
+    if (
+        not user
+        or user.password_hash is None
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if (
         should_require_email_verification()
@@ -660,5 +664,11 @@ def logout(payload: dict, db: Session = Depends(get_db)):
 def local_activation_unavailable():
     raise HTTPException(
         status_code=503,
-        detail="Local activation is unavailable until Central identity verification is configured",
+        detail={
+            "code": "CENTRAL_IDENTITY_NOT_CONFIGURED",
+            "message": (
+                "Local password activation is unavailable. Connect the Desktop "
+                "through the Website Central authorization flow."
+            ),
+        },
     )

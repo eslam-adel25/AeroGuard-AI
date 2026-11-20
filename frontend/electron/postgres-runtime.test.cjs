@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {
+  POSTGRES_ARCHIVE_SHA256,
   REQUIRED_TOOLS,
   loadPinnedManifest,
   validateManifest,
@@ -25,17 +26,26 @@ function createPeX64() {
 function withRuntime(run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aeroguard-postgres-"));
   try {
+    fs.mkdirSync(path.join(root, "bin"));
+    fs.mkdirSync(path.join(root, "lib"));
+    fs.mkdirSync(path.join(root, "share"));
     const bytes = createPeX64();
     const tools = {};
     for (const tool of REQUIRED_TOOLS) {
       const file = `${tool}.exe`;
-      fs.writeFileSync(path.join(root, file), bytes);
+      fs.writeFileSync(path.join(root, "bin", file), bytes);
       tools[tool] = {
         file,
         sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
       };
     }
-    return run(root, { formatVersion: 1, version: "17.11", architecture: "x64", tools });
+    return run(root, {
+      formatVersion: 1,
+      version: "17.11",
+      architecture: "x64",
+      archiveSha256: POSTGRES_ARCHIVE_SHA256,
+      tools,
+    });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -65,13 +75,13 @@ test("pinned runtime validates every executable hash, PE architecture, and versi
       runVersion: () => "postgres (PostgreSQL) 17.11",
     });
     assert.deepEqual(Object.keys(verified).sort(), [...REQUIRED_TOOLS].sort());
-    assert.equal(path.dirname(verified.postgres), root);
+    assert.equal(path.dirname(verified.postgres), path.join(root, "bin"));
   });
 });
 
 test("runtime rejects an altered binary before invoking it", () => {
   withRuntime((root, manifest) => {
-    fs.appendFileSync(path.join(root, "postgres.exe"), Buffer.from([1]));
+    fs.appendFileSync(path.join(root, "bin", "postgres.exe"), Buffer.from([1]));
     let invoked = false;
     assert.throws(
       () =>
@@ -95,7 +105,7 @@ test("runtime rejects unsupported architecture and version mismatch", () => {
     const x86Image = createPeX64();
     x86Image.writeUInt16LE(0x014c, 68);
     for (const tool of REQUIRED_TOOLS) {
-      fs.writeFileSync(path.join(root, manifest.tools[tool].file), x86Image);
+      fs.writeFileSync(path.join(root, "bin", manifest.tools[tool].file), x86Image);
       manifest.tools[tool].sha256 = crypto
         .createHash("sha256")
         .update(x86Image)
@@ -121,7 +131,7 @@ test("runtime rejects unsupported architecture and version mismatch", () => {
 
 test("runtime manifest must pin the expected complete tool set", () => {
   withRuntime((_root, manifest) => {
-    delete manifest.tools.pg_restore;
+    delete manifest.tools.pg_isready;
     assert.throws(
       () => validateManifest(manifest, "17.11"),
       (error) => error.code === "postgres_manifest_tool_invalid"

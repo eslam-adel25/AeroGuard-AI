@@ -8,15 +8,24 @@ interface LanguageProviderProps {
 
 const LanguageProvider = ({ children }: LanguageProviderProps) => {
   useEffect(() => {
-    const savedLanguage = localStorage.getItem("ag_language") || "en";
+    const isDesktopRuntime = window.aeroguardDesktop?.isDesktop === true;
     const updateDocumentLanguage = (language: string) => {
       document.documentElement.dir = "ltr";
       document.documentElement.lang = language;
+      if (!isDesktopRuntime) {
+        localStorage.setItem(
+          "ag_language",
+          language.startsWith("ar") ? "ar" : "en",
+        );
+      }
     };
 
     i18n.on("languageChanged", updateDocumentLanguage);
-    updateDocumentLanguage(savedLanguage);
-    void i18n.changeLanguage(savedLanguage);
+    const initialLanguage = isDesktopRuntime
+      ? localStorage.getItem("ag_language") || "en"
+      : i18n.resolvedLanguage || i18n.language || "en";
+    updateDocumentLanguage(initialLanguage);
+    if (isDesktopRuntime) void i18n.changeLanguage(initialLanguage);
 
     return () => {
       i18n.off("languageChanged", updateDocumentLanguage);

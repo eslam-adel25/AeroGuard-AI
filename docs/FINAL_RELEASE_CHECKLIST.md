@@ -75,17 +75,27 @@ production acceptance.
   an approved protected provider; test authorization, audit, backup/recovery,
   rotation, revocation, and public-key publication without placing private
   material in the package or repository.
-- [ ] **[Update authority]** Provision the update signing key and approved
-  HTTPS origin through the release trust mechanism; verify key rotation and
-  recovery. Keep production update checks disabled until trust is present.
-- [ ] **[Update engineering]** Implement a rollback-capable Windows update
-  transaction bound to the existing install directory, with shutdown
-  coordination, durable transaction state, bounded health checks, and
-  automatic binary-only rollback. Customer databases and media must not be
-  included in binary rollback.
-- [ ] **[QA]** Test signed manifest tampering, artifact hash/size failures,
-  redirects, publisher mismatch, interrupted download/install, failed health
-  checks, rollback, and update retry in a disposable Windows environment.
+- [ ] **[Update authority]** Provision a release-only Ed25519 signing key in
+  the trusted signer/KMS, configure its public key separately in Central and
+  the packaged Desktop trust map, configure the exact R2 HTTPS origin and
+  Authenticode publisher thumbprint, and rehearse key rotation/recovery. The
+  checked-in trust map is intentionally empty, so production Desktop checks
+  remain disabled until these deployment values are supplied.
+- [x] **[Update engineering]** Implement Central verified release ingestion,
+  atomic publication, Owner pause/withdraw/policy controls, automatic Desktop
+  polling and download, interactive NSIS installation, and binary-only
+  backup/health-marker rollback. Customer data is outside the install backup.
+- [x] **[Release engineering]** Provide a one-command runner that signs unsigned
+  metadata with a separately provisioned protected Ed25519 key (or verifies a
+  supplied signature), checks the manifest and local artifact before upload,
+  requires the pinned Authenticode publisher, then requests Central publication.
+  Provisioning emits only public key values and refuses a non-empty key directory.
+- [ ] **[QA]** Execute the signed v1.0.0-to-staging-v1.0.1 flow against the
+  actual configured R2 and Central deployment on disposable Windows VMs;
+  verify the installer, interrupted install, rollback, camera shutdown
+  confirmation, data preservation, multi-customer discovery, invalid
+  signature/hash rejection, and release withdrawal. Unit tests and mocked
+  installer handoff are not production or customer-device evidence.
 
 ## Functional and operational acceptance
 

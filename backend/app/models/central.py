@@ -43,15 +43,19 @@ CENTRAL_TABLES = LEGACY_CENTRAL_TABLES + (
     "central_devices",
     "central_oauth_codes",
     "central_dpop_proofs",
+    "central_legacy_assertion_jtis",
     "central_local_exchange_tickets",
     "central_revocation_tickets",
     "central_revocation_events",
     "central_revocation_connections",
+    "central_releases",
+    "central_update_policy",
 )
 
 central_registry, CentralBase = new_registry()
 CentralBase.__name__ = "CentralBase"
 central_tables = copy_tables(CentralBase.metadata, LEGACY_CENTRAL_TABLES)
+central_tables["users"].c.password_hash.nullable = True
 
 from .types import GUID
 
@@ -145,6 +149,13 @@ central_tables.update(
                 "jti",
                 name="uq_central_dpop_proof_thumbprint_jti",
             ),
+        ),
+        "central_legacy_assertion_jtis": Table(
+            "central_legacy_assertion_jtis",
+            CentralBase.metadata,
+            Column("jti", String(200), primary_key=True),
+            Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
+            Column("consumed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
         ),
         "central_local_exchange_tickets": Table(
             "central_local_exchange_tickets",
@@ -401,6 +412,46 @@ central_tables.update(
             Column("last_heartbeat_at", DateTime(timezone=True), nullable=False),
             Column("lease_expires_at", DateTime(timezone=True), nullable=False, index=True),
         ),
+        "central_releases": Table(
+            "central_releases",
+            CentralBase.metadata,
+            Column("release_id", GUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+            Column("version", String(64), nullable=False),
+            Column("platform", String(32), nullable=False),
+            Column("architecture", String(32), nullable=False),
+            Column("channel", String(16), nullable=False),
+            Column("manifest", JSON, nullable=False),
+            Column("status", String(16), nullable=False, server_default="published"),
+            Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+            Column("withdrawn_at", DateTime(timezone=True)),
+            Column("withdrawn_by_user_id", GUID(as_uuid=True), ForeignKey("users.user_id")),
+            Column("withdrawal_reason", Text),
+            CheckConstraint(
+                "status IN ('published', 'withdrawn')",
+                name="ck_central_releases_status",
+            ),
+            UniqueConstraint(
+                "version", "platform", "architecture", "channel",
+                name="uq_central_release_target_version",
+            ),
+        ),
+        "central_update_policy": Table(
+            "central_update_policy",
+            CentralBase.metadata,
+            Column("policy_id", Integer, primary_key=True),
+            Column("distribution_enabled", Boolean, nullable=False, server_default="true"),
+            Column("mandatory", Boolean, nullable=False, server_default="false"),
+            Column("auto_download", Boolean, nullable=False, server_default="true"),
+            Column("minimum_supported_version", String(64)),
+            Column("check_interval_seconds", Integer, nullable=False, server_default="21600"),
+            Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+            Column("updated_by_user_id", GUID(as_uuid=True), ForeignKey("users.user_id")),
+            CheckConstraint("policy_id = 1", name="ck_central_update_policy_singleton"),
+            CheckConstraint(
+                "check_interval_seconds BETWEEN 900 AND 604800",
+                name="ck_central_update_policy_interval",
+            ),
+        ),
     }
 )
 
@@ -454,10 +505,13 @@ CentralSigningKey = _mapped_class("CentralSigningKey")
 CentralDevice = _mapped_class("CentralDevice")
 CentralOAuthCode = _mapped_class("CentralOAuthCode")
 CentralDpopProof = _mapped_class("CentralDpopProof")
+CentralLegacyAssertionJti = _mapped_class("CentralLegacyAssertionJti")
 CentralLocalExchangeTicket = _mapped_class("CentralLocalExchangeTicket")
 CentralRevocationTicket = _mapped_class("CentralRevocationTicket")
 CentralRevocationEvent = _mapped_class("CentralRevocationEvent")
 CentralRevocationConnection = _mapped_class("CentralRevocationConnection")
+CentralRelease = _mapped_class("CentralRelease")
+CentralUpdatePolicy = _mapped_class("CentralUpdatePolicy")
 
 
 def _column_properties(model, table):
@@ -561,10 +615,13 @@ for class_name in (
     "CentralDevice",
     "CentralOAuthCode",
     "CentralDpopProof",
+    "CentralLegacyAssertionJti",
     "CentralLocalExchangeTicket",
     "CentralRevocationTicket",
     "CentralRevocationEvent",
     "CentralRevocationConnection",
+    "CentralRelease",
+    "CentralUpdatePolicy",
 ):
     table_name = {
         "SubscriptionPlan": "subscription_plans",
@@ -576,9 +633,12 @@ for class_name in (
         "CentralDevice": "central_devices",
         "CentralOAuthCode": "central_oauth_codes",
         "CentralDpopProof": "central_dpop_proofs",
+        "CentralLegacyAssertionJti": "central_legacy_assertion_jtis",
         "CentralLocalExchangeTicket": "central_local_exchange_tickets",
         "CentralRevocationTicket": "central_revocation_tickets",
         "CentralRevocationEvent": "central_revocation_events",
         "CentralRevocationConnection": "central_revocation_connections",
+        "CentralRelease": "central_releases",
+        "CentralUpdatePolicy": "central_update_policy",
     }[class_name]
     central_registry.map_imperatively(globals()[class_name], central_tables[table_name])

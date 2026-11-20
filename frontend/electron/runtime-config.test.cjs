@@ -4,14 +4,66 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const test = require("node:test");
 const {
+  getCentralOrigin,
   getApiPort,
   getBackendEnvironment,
   getPersistentDataRoot,
 } = require("./runtime-config.cjs");
 
+test("development Central origin is loopback-only and ignored when packaged", () => {
+  const development = {
+    ENVIRONMENT: "development",
+    AEROGUARD_DEV_CENTRAL_ORIGIN: "http://127.0.0.1:8000",
+  };
+  assert.equal(getCentralOrigin(development), "http://127.0.0.1:8000");
+  assert.throws(
+    () =>
+      getCentralOrigin({
+        ...development,
+        AEROGUARD_DEV_CENTRAL_ORIGIN: "http://example.test:8000",
+      }),
+    /allowed only as http:\/\/127.0.0.1:8000 in development/,
+  );
+  assert.equal(
+    getCentralOrigin(
+      {
+        ...development,
+        AEROGUARD_CENTRAL_ORIGIN: "https://central.example.test",
+      },
+      { isPackaged: true, productionOrigin: "https://portal.example.test" },
+    ),
+    "https://central.example.test",
+  );
+});
+
 test("persistent data root defaults to LOCALAPPDATA\\AeroGuard", () => {
   assert.equal(
     getPersistentDataRoot({ LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local" }),
+    path.join("C:\\Users\\test\\AppData\\Local", "AeroGuard")
+  );
+});
+
+test("development mode keeps a separate LocalAppData\\AeroGuard-Dev root", () => {
+  assert.equal(
+    getPersistentDataRoot(
+      {
+        ENVIRONMENT: "development",
+        LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
+      },
+      null,
+      { isPackaged: false },
+    ),
+    path.join("C:\\Users\\test\\AppData\\Local", "AeroGuard-Dev")
+  );
+  assert.equal(
+    getPersistentDataRoot(
+      {
+        ENVIRONMENT: "development",
+        LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local",
+      },
+      null,
+      { isPackaged: true },
+    ),
     path.join("C:\\Users\\test\\AppData\\Local", "AeroGuard")
   );
 });
@@ -26,15 +78,26 @@ test("persistent data root accepts an isolated override", () => {
   );
 });
 
-test("API port defaults to 8000 and accepts configured port", () => {
-  assert.equal(getApiPort({}), 8000);
+test("API port defaults to the Desktop port and accepts configured port", () => {
+  assert.equal(getApiPort({}), 8001);
   assert.equal(getApiPort({ AEROGUARD_API_PORT: "8011" }), 8011);
 });
 
-test("AEROGUARD_API_PORT takes precedence over legacy PORT", () => {
+test("Desktop API port ignores the legacy PORT environment variable", () => {
+  assert.equal(
+    getApiPort({ PORT: "8000" }),
+    8001
+  );
   assert.equal(
     getApiPort({ AEROGUARD_API_PORT: "8011", PORT: "8000" }),
     8011
+  );
+});
+
+test("Desktop API port rejects the Central backend port", () => {
+  assert.throws(
+    () => getApiPort({ AEROGUARD_API_PORT: "8000" }),
+    /must not use the Central port 8000/
   );
 });
 
@@ -52,6 +115,7 @@ test("backend environment selects Local and omits Central database configuration
     AEROGUARD_CENTRAL_SIGNING_KEY_DIR: "C:\\central\\keys",
     CENTRAL_CLIENT_SECRET: "must-not-reach-local-runtime",
     AEROGUARD_CENTRAL_ORIGIN: "https://central.example",
+    AEROGUARD_DEV_CENTRAL_ORIGIN: "http://127.0.0.1:8000",
     AEROGUARD_LOCAL_DATABASE_URL: "postgresql://127.0.0.1/aeroguard",
     KEEP_EXISTING: "present",
   };
@@ -67,6 +131,10 @@ test("backend environment selects Local and omits Central database configuration
   assert.equal(env.AEROGUARD_CENTRAL_SIGNING_KEY_DIR, undefined);
   assert.equal(env.CENTRAL_CLIENT_SECRET, undefined);
   assert.equal(env.AEROGUARD_CENTRAL_ORIGIN, "https://central.example");
+  assert.equal(
+    env.AEROGUARD_DEV_CENTRAL_ORIGIN,
+    "http://127.0.0.1:8000",
+  );
   assert.equal(
     env.AEROGUARD_LOCAL_DATABASE_URL,
     "postgresql://127.0.0.1/aeroguard"

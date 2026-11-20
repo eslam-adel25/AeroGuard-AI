@@ -1,9 +1,14 @@
 import { ArrowLeft, CircleHelp, Download, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { getWindowsInstallerConfiguration } from "../config/desktop-download";
 
 const InstallationGuide = () => {
   const { t } = useTranslation();
+  const installer = getWindowsInstallerConfiguration(
+    import.meta.env.VITE_AEROGUARD_WINDOWS_INSTALLER_URL,
+    import.meta.env.VITE_AEROGUARD_WINDOWS_INSTALLER_VERSION,
+  );
 
   return (
     <main className="min-h-screen bg-[#07111f] px-5 py-10 text-slate-100 sm:px-8 lg:px-12">
@@ -31,18 +36,42 @@ const InstallationGuide = () => {
           <div className="flex items-center gap-3">
             <Download className="text-amber-200" size={20} />
             <h2 className="font-semibold text-amber-100">
-              {t("customerPortal.releaseUnavailable")}
+              {installer.status === "available"
+                ? t("customerPortal.downloadAvailable")
+                : t("customerPortal.releaseUnavailable")}
             </h2>
           </div>
           <p className="mt-3 text-sm leading-6 text-amber-100/80">
-            {t("customerPortal.releaseUnavailableDescription")}
+            {installer.status === "available"
+              ? t("customerPortal.downloadAvailableDescription")
+              : installer.status === "invalid"
+                ? t("customerPortal.downloadInvalid")
+                : t("customerPortal.releaseUnavailableDescription")}
           </p>
-          <Link
-            to="/download"
-            className="mt-4 inline-flex rounded-lg border border-amber-200/30 px-4 py-2 text-sm font-semibold text-amber-50 hover:bg-amber-200/5"
-          >
-            {t("customerPortal.checkDownload")}
-          </Link>
+          {installer.status === "available" && installer.version && (
+            <p className="mt-3 text-sm text-amber-100/80">
+              {t("customerPortal.installerVersion", {
+                version: installer.version,
+              })}
+            </p>
+          )}
+          {installer.status === "available" ? (
+            <a
+              href={installer.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 inline-flex rounded-lg border border-amber-200/30 px-4 py-2 text-sm font-semibold text-amber-50 hover:bg-amber-200/5"
+            >
+              {t("customerPortal.downloadButton")}
+            </a>
+          ) : (
+            <Link
+              to="/download"
+              className="mt-4 inline-flex rounded-lg border border-amber-200/30 px-4 py-2 text-sm font-semibold text-amber-50 hover:bg-amber-200/5"
+            >
+              {t("customerPortal.checkDownload")}
+            </Link>
+          )}
         </section>
 
         <section className="mt-6 rounded-2xl border border-white/10 bg-[#0d1d2f] p-5 sm:p-7">

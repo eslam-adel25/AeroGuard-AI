@@ -121,6 +121,34 @@ export interface DeviceAuditEvent {
   created_at: string;
 }
 
+export interface OwnerUpdatePolicy {
+  distributionEnabled: boolean;
+  mandatory: boolean;
+  autoDownload: boolean;
+  minimumSupportedVersion: string | null;
+  checkIntervalSeconds: number;
+}
+
+export interface OwnerDesktopRelease {
+  releaseId: string;
+  version: string;
+  platform: string;
+  architecture: string;
+  channel: string;
+  status: "published" | "withdrawn";
+  createdAt: string;
+  withdrawnAt: string | null;
+  withdrawalReason: string | null;
+}
+
+export interface OwnerUpdatePolicyRequest {
+  distribution_enabled: boolean;
+  mandatory: boolean;
+  auto_download: boolean;
+  minimum_supported_version: string | null;
+  check_interval_seconds: number;
+}
+
 export type OwnerQueue = "unread" | "under-review" | "rejected" | "customers";
 
 export const ownerService = {
@@ -185,6 +213,16 @@ export const ownerService = {
       { message },
     ),
   listPlans: () => api.get<SubscriptionPlan[]>("/owner/subscriptions/plans"),
+  getUpdatePolicy: () => api.get<OwnerUpdatePolicy>("/owner/updates/policy"),
+  updateUpdatePolicy: (policy: OwnerUpdatePolicyRequest) =>
+    api.put<OwnerUpdatePolicy>("/owner/updates/policy", policy),
+  listDesktopReleases: () =>
+    api.get<OwnerDesktopRelease[]>("/owner/updates/releases"),
+  retractDesktopRelease: (releaseId: string, reason: string) =>
+    api.post<{ releaseId: string; status: string }>(
+      `/owner/updates/releases/${encodeURIComponent(releaseId)}/retract`,
+      { reason },
+    ),
   createPlan: (plan: Omit<SubscriptionPlan, "plan_id">) =>
     api.post<SubscriptionPlan>("/owner/subscriptions/plans", plan),
   updatePlan: (planId: string, updates: Partial<SubscriptionPlan>) =>

@@ -2,7 +2,11 @@
 
 const path = require("node:path");
 
-function getPersistentDataRoot(env = process.env, appDataPath) {
+function getPersistentDataRoot(
+  env = process.env,
+  appDataPath,
+  { isPackaged = false, developmentDirectoryName = "AeroGuard-Dev" } = {},
+) {
   const configuredRoot = env.AEROGUARD_DATA_DIR?.trim();
   if (configuredRoot) {
     return path.resolve(configuredRoot);
@@ -17,16 +21,67 @@ function getPersistentDataRoot(env = process.env, appDataPath) {
     throw new Error("LOCALAPPDATA is not available.");
   }
 
-  return path.join(localAppData, "AeroGuard");
+  const isDevelopmentRuntime =
+    env.ENVIRONMENT?.trim().toLowerCase() === "development" && !isPackaged;
+  const appName = isDevelopmentRuntime ? developmentDirectoryName : "AeroGuard";
+  return path.join(localAppData, appName);
 }
 
 function getApiPort(env = process.env) {
-  const configuredPort = env.AEROGUARD_API_PORT || env.PORT || "8000";
+  const configuredPort = env.AEROGUARD_API_PORT || "8001";
   const port = Number(configuredPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("AEROGUARD_API_PORT must be an integer from 1 to 65535.");
   }
+  if (port === 8000) {
+    throw new Error("Desktop API must not use the Central port 8000.");
+  }
   return port;
+}
+
+function getCentralOrigin(
+  env = process.env,
+  { isPackaged = false, productionOrigin } = {},
+) {
+  const developmentOrigin = isPackaged
+    ? ""
+    : env.AEROGUARD_DEV_CENTRAL_ORIGIN?.trim();
+  const value =
+    developmentOrigin ||
+    env.AEROGUARD_CENTRAL_ORIGIN?.trim() ||
+    productionOrigin ||
+    "";
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("A trusted Central API origin is not configured.");
+  }
+
+  if (
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Central API configuration must be an origin only.");
+  }
+  if (developmentOrigin) {
+    if (
+      env.ENVIRONMENT?.trim().toLowerCase() !== "development" ||
+      url.protocol !== "http:" ||
+      url.hostname !== "127.0.0.1" ||
+      url.port !== "8000"
+    ) {
+      throw new Error(
+        "AEROGUARD_DEV_CENTRAL_ORIGIN is allowed only as http://127.0.0.1:8000 in development.",
+      );
+    }
+  } else if (url.protocol !== "https:") {
+    throw new Error("The configured Central API origin must use HTTPS.");
+  }
+  return url.origin;
 }
 
 function databaseTarget(connectionString, key, required = true) {
@@ -120,6 +175,7 @@ function getBackendEnvironment(
   for (const key of Object.keys(backendEnvironment)) {
     if (
       key !== "AEROGUARD_CENTRAL_ORIGIN" &&
+      key !== "AEROGUARD_DEV_CENTRAL_ORIGIN" &&
       /(?:^|_)CENTRAL(?:_|$)/i.test(key)
     ) {
       delete backendEnvironment[key];
@@ -138,6 +194,7 @@ function getBackendEnvironment(
 }
 
 module.exports = {
+  getCentralOrigin,
   getApiPort,
   getBackendEnvironment,
   getPersistentDataRoot,

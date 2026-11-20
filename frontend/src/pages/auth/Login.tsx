@@ -17,17 +17,59 @@ import api, {
   persistAuthState,
   type AuthState,
 } from "../../services/api";
-import { getPortalUrl } from "../../config/portal";
+import { getRegistrationPortalUrl } from "../../config/portal";
+import { getApplicationMode } from "../../config/portal-navigation.js";
 import surveillanceImg from "../../assets/images/auth/surveillance-control-room.png";
 
 interface LoginProps {
   onLoginSuccess: (token: string, user: AuthState) => void;
 }
 
+const getPendingDesktopAuthorizationQuery = (search: string): string | null => {
+  const params = new URLSearchParams(search);
+  const raw = params.get("desktopAuthorization");
+
+  if (!raw || raw === "null" || raw === "undefined") {
+    return null;
+  }
+
+  const candidate = raw.trim();
+  if (!candidate) {
+    return null;
+  }
+
+  const normalized = candidate.startsWith("?")
+    ? candidate
+    : candidate.startsWith("client_id=")
+      ? `?${candidate}`
+      : candidate;
+
+  const query = new URLSearchParams(
+    normalized.startsWith("?") ? normalized.slice(1) : normalized,
+  );
+
+  const hasAuthorizationContext =
+    query.has("client_id") &&
+    query.has("redirect_uri") &&
+    query.has("state") &&
+    query.has("code_challenge") &&
+    query.has("code_challenge_method");
+
+  return hasAuthorizationContext ? normalized : null;
+};
+
 const Login = ({ onLoginSuccess }: LoginProps) => {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
+  const configuredApplicationMode = import.meta.env.VITE_AEROGUARD_APP_MODE;
+  const isDesktopMode =
+    configuredApplicationMode === "desktop"
+      ? true
+      : getApplicationMode(
+          window.aeroguardDesktop,
+          configuredApplicationMode,
+        ) === "desktop";
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -62,14 +104,11 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
         persistAuthState(identity.data);
         onLoginSuccess(token, identity.data);
         window.dispatchEvent(new Event("auth:login"));
-        const authorizationQuery = new URLSearchParams(location.search).get(
-          "desktopAuthorization",
+        const authorizationQuery = getPendingDesktopAuthorizationQuery(
+          location.search,
         );
         if (authorizationQuery) {
-          navigate(
-            `/desktop/authorize${authorizationQuery.startsWith("?") ? authorizationQuery : `?${authorizationQuery}`}`,
-            { replace: true },
-          );
+          navigate(`/desktop/authorize${authorizationQuery}`, { replace: true });
         }
       } else {
         setError(t("auth.invalidCredentials"));
@@ -89,7 +128,10 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
 
   const handleDesktopConnect = async () => {
     const bridge = window.aeroguardDesktop;
-    if (!bridge) return;
+    if (!bridge) {
+      setError(t("auth.desktopRuntimeUnavailable"));
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -109,41 +151,41 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
 
   return (
     <div className="min-h-screen bg-[#0c0e12] text-white font-sans flex flex-col">
-      {/* Header */}
-      <header className="flex justify-between items-center px-8 py-6 w-full max-w-screen-2xl mx-auto">
-        <div className="flex items-center gap-2">
-          <div className="bg-[#adc6ff] p-1.5 rounded-lg">
-            <Shield className="text-[#0c0e12]" size={20} fill="currentColor" />
+      {isDesktopMode && (
+        <header className="flex justify-between items-center px-8 py-6 w-full max-w-screen-2xl mx-auto">
+          <div className="flex items-center gap-2">
+            <div className="bg-[#adc6ff] p-1.5 rounded-lg">
+              <Shield className="text-[#0c0e12]" size={20} fill="currentColor" />
+            </div>
+            <span className="text-xl font-bold tracking-tight">AeroGuard AI</span>
           </div>
-          <span className="text-xl font-bold tracking-tight">AeroGuard AI</span>
-        </div>
-        <a
-          href={getPortalUrl("register")}
-          className="text-sm font-medium hover:text-gray-300 transition-colors"
-        >
-          Create Account
-        </a>
-      </header>
+          <a
+            href={getRegistrationPortalUrl()}
+            className="text-sm font-medium hover:text-gray-300 transition-colors"
+          >
+            Create Account
+          </a>
+        </header>
+      )}
 
       {/* Main Section */}
       <main className="flex-grow flex flex-col lg:flex-row items-center justify-center px-6 lg:px-20 py-8 gap-12 lg:gap-24 max-w-screen-2xl mx-auto w-full">
         {/* Left Side: Marketing/Image */}
         <div className="flex-1 max-w-xl space-y-8">
           <div className="inline-block px-4 py-1.5 rounded-full bg-[#2a2d35] border border-white/5 text-[11px] font-bold tracking-widest text-gray-300 uppercase">
-            AI-POWERED SMART SURVEILLANCE
+            {isDesktopMode ? "AI-POWERED SMART SURVEILLANCE" : t("auth.heroBadge")}
           </div>
 
           <div className="space-y-6">
             <h1 className="text-5xl lg:text-6xl font-bold leading-[1.1] tracking-tight">
-              Secure Access to
+              {isDesktopMode ? "Secure Access to" : t("auth.heroTitle")}
               <br />
               <span className="text-white">AeroGuard AI</span>
             </h1>
             <p className="text-gray-400 text-lg leading-relaxed max-w-md">
-              Access the AeroGuard AI platform to monitor airports, railway
-              stations, metro systems, and transportation hubs using AI-powered
-              surveillance, real-time alerts, and centralized security
-              management.
+              {isDesktopMode
+                ? "Access the AeroGuard AI platform to monitor airports, railway stations, metro systems, and transportation hubs using AI-powered surveillance, real-time alerts, and centralized security management."
+                : t("auth.heroDescription")}
             </p>
           </div>
 
@@ -151,7 +193,11 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
             <div className="absolute inset-0 bg-blue-500/5 blur-3xl rounded-full"></div>
             <img
               src={surveillanceImg}
-              alt="Surveillance Control Room"
+              alt={
+                isDesktopMode
+                  ? "Surveillance Control Room"
+                  : t("auth.heroImageAlt")
+              }
               className="relative rounded-2xl border border-white/10 shadow-2xl w-full object-cover aspect-video"
             />
           </div>
@@ -160,15 +206,17 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
         {/* Right Side: Form */}
         <div className="flex-1 w-full max-w-md">
           <div className="mb-10">
-            <h2 className="text-4xl font-bold mb-3">Welcome Back</h2>
+            <h2 className="text-4xl font-bold mb-3">
+              {isDesktopMode ? "Welcome Back" : t("auth.welcomeBack")}
+            </h2>
             <p className="text-gray-400">
-              {window.aeroguardDesktop?.isDesktop
+              {isDesktopMode
                 ? "Connect your AeroGuard account to this Desktop."
-                : "Please enter your credentials to access your secure node."}
+                : t("auth.welcomeBackSubtitle")}
             </p>
           </div>
 
-          {window.aeroguardDesktop?.isDesktop ? (
+          {isDesktopMode ? (
             <div className="space-y-6">
               <p className="text-sm leading-6 text-gray-400">
                 Connect this Desktop to your AeroGuard account in your browser.
@@ -207,7 +255,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
 
             <div className="space-y-2">
               <label className="block text-sm font-medium text-gray-400">
-                Username
+                {t("auth.username")}
               </label>
               <div className="relative group">
                 <User
@@ -228,13 +276,13 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
             <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <label className="block text-sm font-medium text-gray-400">
-                  Password
+                  {t("auth.password")}
                 </label>
                 <button
                   type="button"
                   className="text-xs font-bold text-gray-300 hover:text-white uppercase tracking-wider"
                 >
-                  Forgot?
+                  {t("common.forgotPassword")}
                 </button>
               </div>
               <div className="relative group">
@@ -267,7 +315,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
                 className="w-4 h-4 rounded bg-[#16191f] border-[#2d3139] text-[#adc6ff] focus:ring-0 focus:ring-offset-0"
               />
               <label htmlFor="remember" className="text-sm text-gray-400">
-                Remember this device for 30 days
+                {t("common.rememberDevice")}
               </label>
             </div>
 
@@ -279,7 +327,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               {loading ? (
                 <Loader2 className="animate-spin" size={20} />
               ) : (
-                "LOG IN"
+                t("common.login")
               )}
             </button>
           </form>
@@ -287,12 +335,16 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
 
           <div className="mt-12 pt-8 border-t border-white/5 flex flex-col items-center">
             <p className="text-gray-400 text-sm mb-10">
-              Don't have an AeroGuard account?{" "}
+              {isDesktopMode
+                ? "Don't have an AeroGuard account?"
+                : t("auth.noAccount")}{" "}
               <a
-                href={getPortalUrl("register")}
+                href={getRegistrationPortalUrl()}
                 className="font-bold text-white hover:underline ml-1"
               >
-                Create Account
+                {isDesktopMode
+                  ? "Create Account"
+                  : t("auth.noAccountCta")}
               </a>
             </p>
 
@@ -300,14 +352,14 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               <div className="flex flex-col items-center gap-1.5 opacity-40 hover:opacity-100 transition-opacity">
                 <ShieldCheck size={20} className="text-gray-300" />
                 <span className="text-[10px] font-bold uppercase tracking-tighter text-gray-400">
-                  SECURE NODE
+                  {isDesktopMode ? "SECURE NODE" : t("auth.secureInfrastructureNode")}
                 </span>
               </div>
               <div className="w-[1px] h-8 bg-white/5"></div>
               <div className="flex flex-col items-center gap-1.5 opacity-40 hover:opacity-100 transition-opacity">
                 <Lock size={18} className="text-gray-300" />
                 <span className="text-[10px] font-bold uppercase tracking-tighter text-gray-400">
-                  {window.aeroguardDesktop?.isDesktop
+                  {isDesktopMode
                     ? "OS-ENCRYPTED"
                     : "AES-256"}
                 </span>
@@ -320,7 +372,11 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
       {/* Footer */}
       <footer className="border-t border-white/5 px-8 py-6 w-full">
         <div className="max-w-screen-2xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-gray-500 font-medium">
-          <div>© 2027 AeroGuard AI. All rights reserved.</div>
+          <div>
+            {isDesktopMode
+              ? "© 2027 AeroGuard AI. All rights reserved."
+              : t("profile.copyright")}
+          </div>
           <div className="flex flex-wrap justify-center gap-6">
             <a
               href="/privacy-policy"
@@ -328,7 +384,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
             >
-              Privacy Policy
+              {isDesktopMode ? "Privacy Policy" : t("profile.privacyPolicy")}
             </a>
             <a
               href="/terms-of-service"
@@ -336,7 +392,9 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
             >
-              Terms of Service
+              {isDesktopMode
+                ? "Terms of Service"
+                : t("profile.termsOfService")}
             </a>
             <a
               href="/docs"
@@ -344,7 +402,9 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
             >
-              Documentation
+              {isDesktopMode
+                ? "Documentation"
+                : t("profile.documentation")}
             </a>
             <a
               href="/support"
@@ -352,7 +412,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
             >
-              Support
+              {isDesktopMode ? "Support" : t("profile.support")}
             </a>
             <a
               href="/contact"
@@ -360,7 +420,7 @@ const Login = ({ onLoginSuccess }: LoginProps) => {
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
             >
-              Contact
+              {isDesktopMode ? "Contact" : t("profile.contact")}
             </a>
           </div>
         </div>

@@ -3,12 +3,15 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import sessionmaker
 import os
-from dotenv import load_dotenv
-from ..core.runtime_profile import RuntimeProfile, resolve_database_url
+from ..core.runtime_profile import (
+    RuntimeProfile,
+    load_profile_environment,
+    resolve_database_url,
+)
 from ..models.base import Base
 
 dotenv_path = Path(__file__).resolve().parents[2] / ".env"
-load_dotenv(dotenv_path)
+load_profile_environment(dotenv_path)
 
 configured_profile = (os.getenv("AEROGUARD_RUNTIME_PROFILE") or "").strip().lower()
 protected_legacy_database_url = os.getenv("DATABASE_URL")

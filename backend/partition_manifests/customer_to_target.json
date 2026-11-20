@@ -1,0 +1,84 @@
+{
+  "camera_ownership": [
+    {
+      "camera_id": "c97659a4-a9de-4ee9-a6de-7c93257257aa",
+      "classification": "explicit-profile-owner-match",
+      "owner_id": "1d7a0314-b5b7-4576-857d-dd9b9806ea4c",
+      "resolved_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29",
+      "source_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29"
+    },
+    {
+      "camera_id": "f3ec0317-cf9d-46f0-a008-2bde7db80ff4",
+      "classification": "unique-owner-profile-inference",
+      "owner_id": "1d7a0314-b5b7-4576-857d-dd9b9806ea4c",
+      "resolved_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29",
+      "source_profile_id": null
+    },
+    {
+      "camera_id": "e5793596-a1ff-4dc9-a3f0-a32e87e16252",
+      "classification": "explicit-profile-owner-match",
+      "owner_id": "1d7a0314-b5b7-4576-857d-dd9b9806ea4c",
+      "resolved_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29",
+      "source_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29"
+    }
+  ],
+  "central_target": "aeroguard_central_test",
+  "customer_profiles_without_local_target": [
+    {
+      "customer_profile_id": "20cbee34-ef42-4157-889e-f07a12e7e452",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "7ba0eb27-ae5c-40e6-996c-803e0c2a5393",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "8167abe2-75a7-408b-9193-70936f93cf97",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "9c4e77f7-6ea4-4b89-8e8d-444c6b89e21f",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "d2fdd484-c43c-4c48-b6c3-65b724019142",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "dc61ce81-91dc-4966-85eb-5683e7946e3a",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    },
+    {
+      "customer_profile_id": "ebdc09eb-8c72-4799-b4e2-fd83f627456f",
+      "database": null,
+      "reason": "No camera with an unambiguous owner-to-profile mapping."
+    }
+  ],
+  "local_targets": [
+    {
+      "account_status": "ACTIVE",
+      "all_features": true,
+      "camera_count": 3,
+      "customer_profile_id": "2659ae7c-fa7b-4ce1-a95f-435165a12a29",
+      "database": "aeroguard_local_test_65a12a29",
+      "identity_user_ids": [
+        "1d7a0314-b5b7-4576-857d-dd9b9806ea4c"
+      ],
+      "workflow_status": "PLATFORM_CUSTOMER"
+    }
+  ],
+  "source_backup": {
+    "archive_list_verified": true,
+    "path": "D:\\AeroGuardProtectedBackups\\20261108T234001_fc9a54ba338e4b05a672c5821ccd7dcc\\legacy_development_source.dump",
+    "sha256": "d3003e618e6f2c6ad38889f2bf22d560ed34488216c01538b738439f37e8355d",
+    "size_bytes": 1175390
+  },
+  "source_database": "aeroguard_db",
+  "source_revision": "005_restore_abandoned_bag"
+}

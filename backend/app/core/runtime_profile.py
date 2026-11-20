@@ -1,7 +1,9 @@
 import os
 from enum import Enum
+from pathlib import Path
 from typing import Mapping
 
+from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -10,6 +12,41 @@ class RuntimeProfile(str, Enum):
     CENTRAL = "central"
     LOCAL = "local"
     LEGACY = "legacy"
+
+
+def load_profile_environment(dotenv_path: str | os.PathLike | None = None) -> None:
+    path = (
+        Path(dotenv_path)
+        if dotenv_path is not None
+        else Path(__file__).resolve().parents[2] / ".env"
+    )
+    profile = (os.getenv("AEROGUARD_RUNTIME_PROFILE") or "").strip().lower()
+    database_variables = {
+        "DATABASE_URL",
+        "AEROGUARD_CENTRAL_DATABASE_URL",
+        "AEROGUARD_LOCAL_DATABASE_URL",
+    }
+    allowed_process_variable = {
+        RuntimeProfile.CENTRAL.value: "AEROGUARD_CENTRAL_DATABASE_URL",
+        RuntimeProfile.LOCAL.value: "AEROGUARD_LOCAL_DATABASE_URL",
+        RuntimeProfile.LEGACY.value: "DATABASE_URL",
+    }.get(profile)
+    dotenv_blocked_database_variables = {
+        "AEROGUARD_CENTRAL_DATABASE_URL",
+        "AEROGUARD_LOCAL_DATABASE_URL",
+    }
+    if profile in {RuntimeProfile.CENTRAL.value, RuntimeProfile.LOCAL.value}:
+        dotenv_blocked_database_variables.add("DATABASE_URL")
+
+    if allowed_process_variable:
+        for name in database_variables:
+            if name != allowed_process_variable:
+                os.environ.pop(name, None)
+
+    for name, value in dotenv_values(path).items():
+        if value is None or name in dotenv_blocked_database_variables:
+            continue
+        os.environ.setdefault(name, value)
 
 
 def resolve_runtime_profile(

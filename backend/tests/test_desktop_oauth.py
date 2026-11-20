@@ -85,8 +85,10 @@ class _MemorySigningKeyProvider:
 
 @pytest.fixture
 def desktop_db(monkeypatch):
-    monkeypatch.setenv("AEROGUARD_CENTRAL_ORIGIN", "http://central.example.test")
-    monkeypatch.setenv("AEROGUARD_TEST_ALLOW_HTTP_ORIGIN", "1")
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv(
+        "AEROGUARD_DEV_CENTRAL_ORIGIN", "http://127.0.0.1:8000"
+    )
     monkeypatch.setenv("SECRET_KEY", "desktop-test-secret-that-is-long-enough")
     engine = create_engine(
         "sqlite://",
@@ -247,6 +249,37 @@ def test_dpop_proof_checks_signature_binding_and_replay(desktop_db):
         )
 
 
+def test_development_central_origin_is_loopback_only(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv(
+        "AEROGUARD_DEV_CENTRAL_ORIGIN", "http://127.0.0.1:8000"
+    )
+    monkeypatch.setenv(
+        "AEROGUARD_CENTRAL_ORIGIN", "https://central.example.test"
+    )
+
+    assert desktop_authority.central_origin() == "http://127.0.0.1:8000"
+
+    monkeypatch.setenv(
+        "AEROGUARD_DEV_CENTRAL_ORIGIN", "http://central.example.test:8000"
+    )
+    with pytest.raises(desktop_authority.DesktopAuthError) as error:
+        desktop_authority.central_origin()
+    assert error.value.code == "CENTRAL_ORIGIN_NOT_CONFIGURED"
+
+    monkeypatch.setenv(
+        "AEROGUARD_DEV_CENTRAL_ORIGIN", "http://[invalid"
+    )
+    with pytest.raises(desktop_authority.DesktopAuthError) as error:
+        desktop_authority.central_origin()
+    assert error.value.code == "CENTRAL_ORIGIN_NOT_CONFIGURED"
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    with pytest.raises(desktop_authority.DesktopAuthError) as error:
+        desktop_authority.central_origin()
+    assert error.value.code == "CENTRAL_ORIGIN_NOT_CONFIGURED"
+
+
 def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
     desktop_db, monkeypatch
 ):
@@ -289,13 +322,13 @@ def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
     callback_query = parse_qs(urlsplit(callback).query)
     code = callback_query["code"][0]
     assert callback_query["state"] == [state]
-    assert callback_query["iss"] == ["http://central.example.test"]
+    assert callback_query["iss"] == ["http://127.0.0.1:8000"]
     assert any(
         event.event_type == "desktop_authorization_requested"
         for event in desktop_authority.device_audit_events(db, profile_id)
     )
 
-    token_url = "http://central.example.test/api/v1/oauth/token"
+    token_url = "http://127.0.0.1:8000/api/v1/oauth/token"
     tokens = desktop_authority.exchange_authorization_code(
         db,
         client_id=desktop_authority.DESKTOP_CLIENT_ID,
@@ -312,7 +345,7 @@ def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
         load_user_from_token(tokens["access_token"], db)
     assert desktop_scope.value.status_code == 403
 
-    ticket_url = "http://central.example.test/api/v1/oauth/local-ticket"
+    ticket_url = "http://127.0.0.1:8000/api/v1/oauth/local-ticket"
     ticket = desktop_authority.create_local_exchange_ticket(
         db,
         access_token=tokens["access_token"],
@@ -325,7 +358,7 @@ def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
         ),
         device_id=device_id,
     )
-    local_exchange_url = "http://central.example.test/api/v1/oauth/local-exchange"
+    local_exchange_url = "http://127.0.0.1:8000/api/v1/oauth/local-exchange"
     result = desktop_authority.consume_local_exchange_ticket(
         db,
         ticket=ticket["ticket"],
@@ -353,7 +386,7 @@ def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
             private_key,
             jwk,
             "POST",
-            "http://central.example.test/api/v1/oauth/refresh",
+            "http://127.0.0.1:8000/api/v1/oauth/refresh",
         ),
     )
     assert refreshed["refresh_token"] != tokens["refresh_token"]
@@ -366,7 +399,7 @@ def test_oauth_pkce_device_registration_ticket_exchange_refresh_and_revocation(
                 private_key,
                 jwk,
                 "POST",
-                "http://central.example.test/api/v1/oauth/refresh",
+                "http://127.0.0.1:8000/api/v1/oauth/refresh",
             ),
         )
     assert (

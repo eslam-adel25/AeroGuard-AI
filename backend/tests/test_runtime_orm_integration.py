@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.api.v1 import auth
+from app.core.security import hash_password
 from app.core.auth_middleware import (
     VerifiedCentralIdentity,
     get_authenticated_user,
@@ -22,6 +23,7 @@ from app.core.customer_features import check_camera_quota, has_customer_feature
 from app.core.tenant import tenant_member_user_ids
 from app.api.v1 import owner as owner_api
 from app.models.central import CentralBase
+from app.models.base import Base as LegacyBase
 from app.models.local import (
     Camera,
     LocalBase,
@@ -103,6 +105,68 @@ def test_central_login_and_audit_use_central_mappings(monkeypatch):
             assert permissions.feature_keys == ["cameras"]
             assert models.Camera is None
             assert models.LocalIdentityUser is None
+    finally:
+        engine.dispose()
+
+
+def test_central_federated_user_cannot_password_login(monkeypatch):
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "0")
+    monkeypatch.setattr(auth, "_check_rate_limit", lambda *args: None)
+    engine, factory = _session_factory(CentralBase.metadata, "central")
+    try:
+        assert CentralBase.metadata.tables["users"].c.password_hash.nullable
+        assert not LegacyBase.metadata.tables["users"].c.password_hash.nullable
+        with factory() as db:
+            models = models_for_session(db)
+            role = models.Role(role_name="Admin")
+            user = models.User(
+                full_name="Federated test account",
+                username=f"federated_{uuid.uuid4().hex}",
+                email=f"{uuid.uuid4().hex}@example.com",
+                password_hash=None,
+                role=role,
+                status="Active",
+                is_verified=True,
+            )
+            db.add(user)
+            db.commit()
+
+            with pytest.raises(HTTPException) as error:
+                auth.login(
+                    UserLogin(username=user.username, password="unused-password"),
+                    db,
+                )
+            assert error.value.status_code == 401
+    finally:
+        engine.dispose()
+
+
+def test_legacy_user_with_password_can_still_login(monkeypatch):
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "0")
+    monkeypatch.setattr(auth, "_check_rate_limit", lambda *args: None)
+    engine, factory = _session_factory(LegacyBase.metadata, "legacy")
+    try:
+        with factory() as db:
+            models = models_for_session(db)
+            role = models.Role(role_name="Admin")
+            user = models.User(
+                full_name="Legacy test account",
+                username=f"legacy_{uuid.uuid4().hex}",
+                email=f"{uuid.uuid4().hex}@example.com",
+                password_hash=hash_password("test-password-123"),
+                role=role,
+                status="Active",
+                is_verified=True,
+            )
+            db.add(user)
+            db.commit()
+
+            response = auth.login(
+                UserLogin(username=user.username, password="test-password-123"),
+                db,
+            )
+            assert response["user"]["user_id"] == user.user_id
+            assert response["access_token"]
     finally:
         engine.dispose()
 

@@ -127,10 +127,14 @@ const Settings = () => {
     const bridge = window.aeroguardDesktop;
     if (!bridge) return;
     const unsubscribe = bridge.onUpdateProgress(setUpdateProgress);
+    const unsubscribeStatus = bridge.onUpdateStatus(setUpdateStatus);
     bridge.getUpdateStatus()
       .then(setUpdateStatus)
       .catch(() => setUpdateStatus(null));
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      unsubscribeStatus();
+    };
   }, []);
 
   const handleUpdateCheck = async () => {
@@ -163,6 +167,20 @@ const Settings = () => {
         state: "FAILED",
         version: current?.version || "unknown",
         error: "UPDATE_DOWNLOAD_FAILED",
+      }));
+    }
+  };
+
+  const handleUpdateInstall = async () => {
+    const bridge = window.aeroguardDesktop;
+    if (!bridge) return;
+    try {
+      setUpdateStatus(await bridge.installUpdate());
+    } catch (error) {
+      setUpdateStatus((current) => ({
+        state: "FAILED",
+        version: current?.version || "unknown",
+        error: error instanceof Error ? error.message : "UPDATE_INSTALL_FAILED",
       }));
     }
   };
@@ -538,13 +556,22 @@ const Settings = () => {
                 )}
               </div>
               {updateStatus?.state === "UPDATE_AVAILABLE" && (
-                <button
-                  type="button"
-                  onClick={handleUpdateDownload}
-                  className="mt-3 px-3 py-2 rounded-lg bg-blue-600 text-xs font-bold"
-                >
-                  {t("settings.downloadUpdate")}
-                </button>
+                <>
+                  <p className="mt-3 text-xs text-gray-400">
+                    {updateStatus.mandatory
+                      ? t("settings.mandatoryUpdate")
+                      : t("settings.optionalUpdate")}
+                  </p>
+                  {updateStatus.autoDownload !== true && (
+                    <button
+                      type="button"
+                      onClick={handleUpdateDownload}
+                      className="mt-3 px-3 py-2 rounded-lg bg-blue-600 text-xs font-bold"
+                    >
+                      {t("settings.downloadUpdate")}
+                    </button>
+                  )}
+                </>
               )}
               {updateStatus?.state === "DOWNLOADING" && updateProgress && (
                 <div className="mt-3" role="status">
@@ -560,9 +587,21 @@ const Settings = () => {
                 </div>
               )}
               {updateStatus?.state === "STAGED" && (
-                <p role="status" className="mt-3 text-xs text-amber-400">
-                  {t("settings.installationBlocked")}
-                </p>
+                <>
+                  {updateStatus.installationBlocked ? (
+                    <p role="status" className="mt-3 text-xs text-amber-400">
+                      {t("settings.installationBlocked")}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleUpdateInstall}
+                      className="mt-3 px-3 py-2 rounded-lg bg-amber-600 text-xs font-bold"
+                    >
+                      {t("settings.installUpdate")}
+                    </button>
+                  )}
+                </>
               )}
               {updateStatus?.releaseNotes && (
                 <p className="mt-3 text-xs text-gray-400">

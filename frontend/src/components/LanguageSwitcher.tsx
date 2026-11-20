@@ -5,9 +5,12 @@ const LanguageSwitcher = () => {
   const { i18n, t } = useTranslation();
 
   const toggleLanguage = () => {
-    const nextLanguage = i18n.language === "ar" ? "en" : "ar";
-    i18n.changeLanguage(nextLanguage);
-    localStorage.setItem("ag_language", nextLanguage);
+    const currentLanguage = i18n.resolvedLanguage || i18n.language;
+    const nextLanguage = currentLanguage.startsWith("ar") ? "en" : "ar";
+    void i18n.changeLanguage(nextLanguage);
+    if (window.aeroguardDesktop?.isDesktop) {
+      localStorage.setItem("ag_language", nextLanguage);
+    }
   };
 
   return (
@@ -19,7 +22,7 @@ const LanguageSwitcher = () => {
     >
       <Globe size={16} className="text-ag-danger" />
       <span className="tracking-[0.24em]">
-        {i18n.language === "ar" ? "AR" : "EN"}
+        {(i18n.resolvedLanguage || i18n.language).startsWith("ar") ? "AR" : "EN"}
       </span>
     </button>
   );

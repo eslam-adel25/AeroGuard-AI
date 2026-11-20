@@ -14,7 +14,7 @@ A full-stack computer vision platform integrating FastAPI, OpenCV, and Ultralyti
 
 </div>
 
-AeroGuard AI is a full-stack application with a FastAPI backend and a React/TypeScript frontend. It manages RTSP streams, uploaded video files, and local OpenCV camera inputs; executes object detection and configured spatial/behavioral camera rules; persists detection and alert records; and provides live monitoring, event review, analytics, and operational report exports.
+AeroGuard AI has two frontend experiences sharing a React/TypeScript codebase: the Website portal for customer and owner account workflows, and the Electron Desktop application for local camera operations. `npm run dev` starts Website Mode; on Windows, `.\run-desktop-dev.ps1` preflights the Local database and starts Desktop Mode through `npm run electron:dev`. The FastAPI backend supports Desktop operations including RTSP streams, AI detection, event review, analytics, and reports.
 
 > [!IMPORTANT]
 > **Implementation Scope & Status**: This document details the implementation present in this codebase, not a prospective product roadmap or certified production deployment. Review [Security and limitations](#security-and-limitations) prior to exposing any instance to an external network.
@@ -746,7 +746,7 @@ The backend reads configuration settings from `backend/.env` via `backend/app/da
 | `SMTP_PASSWORD` / `SMTP_PASS` | None | Authentication password for SMTP delivery. |
 | `MAIL_FROM` / `EMAIL_FROM` | `no-reply@aeroguard.local` | Sender address used for outgoing email messages. |
 | `MAIL_FROM_NAME` | `AeroGuard AI` | Display name used on outgoing email notifications. |
-| `FRONTEND_BASE` | `http://localhost:5173` | Base client URL used when generating email verification links. |
+| `FRONTEND_BASE` | `http://localhost:5174` | Base client URL used when generating email verification links. |
 | `HOST` | `127.0.0.1` | Network bind address for `python -m app.main`. Blank/wildcard values resolve to loopback. |
 | `PORT` | `8000` | Port for `python -m app.main`. |
 | `GO2RTC_ENABLED` | `true` | Enables go2rtc source registration and live player URL generation. |
@@ -844,6 +844,18 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 The API will be available at `http://127.0.0.1:8000`, with interactive docs at `/docs` and `/redoc`.
 
+For Desktop OAuth during local Windows development, start that Website backend in a PowerShell process configured for the Legacy development profile and the same loopback Central issuer used by Electron:
+
+```powershell
+$env:ENVIRONMENT = "development"
+$env:AEROGUARD_RUNTIME_PROFILE = "legacy"
+$env:AEROGUARD_ALLOW_LEGACY_PROFILE = "1"
+$env:AEROGUARD_DEV_CENTRAL_ORIGIN = "http://127.0.0.1:8000"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+These settings are process-local and do not change `backend/.env` or its `DATABASE_URL`. Do not use the development Central origin in production.
+
 ### Frontend Setup
 
 In a separate terminal, navigate to the `frontend` directory, install dependencies, and start the development server:
@@ -854,7 +866,9 @@ npm ci
 npm run dev
 ```
 
-The frontend will run at `http://localhost:5173` and proxy requests to `http://127.0.0.1:8000`.
+The Website portal will run at `http://localhost:5174` and proxy requests to the Legacy Website Backend at `http://127.0.0.1:8002`.
+
+The development topology is Central on port 8000, Desktop Local on 8001, Legacy Website Backend on 8002, Website Vite on 5174, and Desktop Renderer on 5175. The Website Vite server proxies API requests to Legacy. `npm run electron:dev` verifies the Website backend's readiness profile/database, OpenAPI routes, and non-credential login/portal responses before proceeding. On Windows, `.\run-aeroguard-dev.ps1` starts the full stack and requires the Central PostgreSQL URL to be separately injected into the process; it never derives that URL from Legacy `DATABASE_URL`. The launcher does not run migrations. `.\run-desktop-dev.ps1` checks that `aeroguard_local` exists and matches the Local ORM schema and migration head before starting Electron. This preflight is read-only; the launcher does not create or migrate a database. Electron uses the Website at `http://localhost:5174` for account authorization and serves the separate Desktop renderer at `http://127.0.0.1:5175`. For local OAuth, the development launcher configures the Local runtime to trust only `http://127.0.0.1:8000` as its Central issuer; packaged builds continue to use their configured HTTPS Central API. Direct `npm run electron:dev` use from `frontend/` requires Website Vite on port 5174 and `AEROGUARD_LOCAL_DATABASE_URL` to be configured already.
 
 ### Running Together
 
@@ -862,11 +876,14 @@ When both services are running, the application exposes the following endpoints:
 
 | Component | Target URL |
 | :--- | :--- |
-| **Frontend Dashboard** | `http://localhost:5173` |
-| **Backend REST API** | `http://127.0.0.1:8000/api/v1` |
-| **Interactive OpenAPI Documentation** | `http://127.0.0.1:8000/docs` |
-| **ReDoc Technical Specification** | `http://127.0.0.1:8000/redoc` |
-| **Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8000/ws/dashboard?token=<access-token>` |
+| **Central Backend** | `http://127.0.0.1:8000` |
+| **Website Portal** | `http://localhost:5174` |
+| **Legacy Website REST API** | `http://127.0.0.1:8002/api/v1` |
+| **Legacy Website API Documentation** | `http://127.0.0.1:8002/docs` |
+| **Desktop Renderer** | `http://127.0.0.1:5175` |
+| **Desktop Local Backend API** | `http://127.0.0.1:8001/api/v1` |
+| **Desktop Local Readiness** | `http://127.0.0.1:8001/health/ready` |
+| **Website Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8002/ws/dashboard?token=<access-token>` |
 
 ### Production-Oriented Command Example
 
@@ -914,7 +931,9 @@ Available scripts defined in `frontend/package.json`:
 | Command | Action Performed |
 | :--- | :--- |
 | `npm ci` | Clean installation of all dependencies strictly matching `package-lock.json`. |
-| `npm run dev` | Starts the Vite development server with hot module replacement and proxying. |
+| `npm run dev` | Starts the Website portal in Vite with hot module replacement and API proxying. |
+| `npm run electron:dev` | Reuses the Website-Mode Vite server on port 5174, then starts the Desktop-mode Vite server on port 5175 and Electron. |
+| `.\run-desktop-dev.ps1` (Windows) | Performs a read-only Local database preflight, sets temporary Local runtime environment values, then starts Desktop Mode. Keep the Website server running on port 5174. |
 | `npm run build` | Runs TypeScript compilation (`tsc -b`) and bundles production assets. |
 | `npm run preview` | Serves the locally compiled production build for preview testing. |
 | `npm run lint` | Executes ESLint to validate frontend code style and typing. |
@@ -973,7 +992,7 @@ npm run build
 
 ### Vite Cannot Reach API or WebSocket
 
-- Verify that both the backend (`http://127.0.0.1:8000`) and the Vite development server (`http://localhost:5173`) are running simultaneously.
+- Verify that the Legacy backend (`http://127.0.0.1:8002`) and the Website Vite development server (`http://localhost:5174`) are running simultaneously.
 - If running the backend on a custom port, update `VITE_API_PROXY_TARGET` in your frontend environment file.
 - Inspect the browser console and network panel for HTTP 401/403 responses or WebSocket handshake rejections. Remember that WebSocket connections require a valid token query parameter.
 
@@ -1016,7 +1035,7 @@ npm run build
 - **Protected Upload Files**: There is no public static mount for `backend/uploads`. Avatar, video, and event files under `/uploads` require authenticated authorization and a matching database record; customer users are tenant-scoped and Owner is platform-wide. Files without a supported ownership record are intentionally not served.
 - **Legacy Tenant Mapping**: Ambiguous legacy Officer membership and reports without verified tenant ownership remain preserved and unavailable to customer tenants until reviewed and explicitly mapped. Migration 006 is prepared but has not been run; it does not backfill ownership.
 - **Client Token Storage**: Access tokens are stored in browser `localStorage` and passed to WebSockets via URL query parameters. Use TLS (`https://` and `wss://`) to protect tokens in transit, and avoid logging full WebSocket query strings.
-- **CORS Configuration**: By default, CORS origins are restricted to `http://localhost:5173` and `http://127.0.0.1:5173`. Update allowed origins when deploying to other domains.
+- **CORS Configuration**: By default, CORS origins are restricted to `http://localhost:5174` and `http://127.0.0.1:5174`. Update allowed origins when deploying to other domains.
 - **Worker Memory Isolation**: Ingestion workers run as background threads within the main backend process. If the process terminates, all active streams stop and in-memory tracking states are cleared.
 - **File Upload Limits**: While extension and 200 MiB size checks are enforced, file storage quotas, automated file cleanup, and virus scanning must be configured at the infrastructure level.
 - **Authentication Helper Variations**: The backend source also contains separate auth helpers in `security.py` and `auth_middleware.py`. Verify the specific route dependency when assessing access behavior; a router's tag or module name does not prove a uniform permission policy.

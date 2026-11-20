@@ -6,7 +6,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 
-test("preload exposes only fixed update IPC operations and removable progress subscription", () => {
+test("preload exposes fixed Desktop IPC operations and removable update subscriptions", () => {
   const invoked = [];
   const listeners = new Map();
   let exposedApi;
@@ -38,12 +38,15 @@ test("preload exposes only fixed update IPC operations and removable progress su
 
   assert.equal(typeof exposedApi.checkForUpdate, "function");
   assert.equal(typeof exposedApi.downloadUpdate, "function");
-  assert.equal("installUpdate" in exposedApi, false);
+  assert.equal(typeof exposedApi.installUpdate, "function");
+  assert.equal(typeof exposedApi.connectAccount, "function");
   assert.equal("execute" in exposedApi, false);
 
+  exposedApi.connectAccount();
   exposedApi.checkForUpdate();
   exposedApi.downloadUpdate();
   assert.deepEqual(invoked, [
+    { channel: "aeroguard:connect-account", args: [] },
     { channel: "aeroguard:update-check", args: [] },
     { channel: "aeroguard:update-download", args: [] },
   ]);
@@ -55,4 +58,11 @@ test("preload exposes only fixed update IPC operations and removable progress su
   assert.equal(progress.percent, 42);
   unsubscribe();
   assert.equal(listeners.has("aeroguard:update-progress"), false);
+
+  let updateStatus;
+  const unsubscribeStatus = exposedApi.onUpdateStatus((value) => { updateStatus = value; });
+  listeners.get("aeroguard:update-status")({}, { state: "UPDATE_AVAILABLE" });
+  assert.equal(updateStatus.state, "UPDATE_AVAILABLE");
+  unsubscribeStatus();
+  assert.equal(listeners.has("aeroguard:update-status"), false);
 });

@@ -8,21 +8,23 @@ All code changes have been implemented and verified. This guide provides step-by
 
 ### Backend Running
 
-```bash
-cd d:\GP1\backend
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```powershell
+Set-Location D:\GP1\backend
+$env:AEROGUARD_RUNTIME_PROFILE = "legacy"
+$env:AEROGUARD_ALLOW_LEGACY_PROFILE = "1"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8002
 ```
 
-✅ **Status**: Server running on http://127.0.0.1:8000
+✅ **Status**: Legacy Website Backend on http://127.0.0.1:8002
 
 ### Frontend Running
 
 ```bash
 cd d:\GP1\frontend
-npm run dev
+npm run dev -- --host 127.0.0.1 --port 5174
 ```
 
-✅ **Status**: Frontend running on http://localhost:5173
+✅ **Status**: Frontend running on http://localhost:5174
 
 ### Database
 
@@ -33,7 +35,7 @@ npm run dev
 
 ### Steps
 
-1. Open frontend: http://localhost:5173
+1. Open frontend: http://localhost:5174
 2. Login with valid credentials
 3. Navigate to Settings page
 4. Wait for settings to load

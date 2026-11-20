@@ -21,6 +21,7 @@ from ...schemas.schemas import (
     CustomerDevicesResponse,
     DesktopAuthorizationRequest,
     DesktopAuthorizationResponse,
+    LegacyDesktopAuthorizationRequest,
     DesktopLocalExchangeRequest,
     DesktopLocalTicketRequest,
     DesktopLocalTicketResponse,
@@ -33,6 +34,7 @@ from ...schemas.schemas import (
     OwnerDeviceResponse,
 )
 from ...services import desktop_authority
+from ...services import desktop_authorization_assertions
 from ...services.desktop_authority import DesktopAuthError
 from ...services import license_authority, license_signing
 from ...services.license_signing import SigningKeyError
@@ -207,9 +209,68 @@ def authorize_desktop(
     db: Session = Depends(get_db),
 ):
     try:
+        authorization = payload.dict()
+        if db.info.get("aeroguard_runtime_profile") == "legacy":
+            redirect_uri = desktop_authorization_assertions.authorize_via_central(
+                db,
+                identity["_user"].user_id,
+                authorization,
+            )
+        else:
+            redirect_uri = desktop_authority.authorize_desktop(
+                db,
+                identity["_user"],
+                client_id=payload.client_id,
+                redirect_uri=payload.redirect_uri,
+                state=payload.state,
+                code_challenge=payload.code_challenge,
+                code_challenge_method=payload.code_challenge_method,
+                device_public_jwk=payload.device_public_jwk,
+                display_name=payload.display_name,
+                platform=payload.platform,
+                app_version=payload.app_version,
+            )
+        return DesktopAuthorizationResponse(redirect_uri=redirect_uri)
+    except DesktopAuthError as exc:
+        _raise_error(exc)
+
+
+@router.post(
+    "/oauth/authorize/legacy",
+    response_model=DesktopAuthorizationResponse,
+)
+def authorize_desktop_from_legacy(
+    payload: LegacyDesktopAuthorizationRequest,
+    db: Session = Depends(get_db),
+):
+    if db.info.get("aeroguard_runtime_profile") != "central":
+        _raise_error(
+            DesktopAuthError("CENTRAL_RUNTIME_REQUIRED", "Central runtime required", 404)
+        )
+    authorization = payload.dict(exclude={"assertion"})
+    try:
+        claims = desktop_authorization_assertions.verify_assertion(
+            payload.assertion,
+            authorization,
+        )
+        desktop_authorization_assertions.consume_jti(db, claims)
+        models = models_for_session(db)
+        user = (
+            db.query(models.User)
+            .filter(models.User.user_id == claims["sub"])
+            .first()
+        )
+        if user is None:
+            _raise_error(
+                DesktopAuthError(
+                    "UNKNOWN_CENTRAL_USER",
+                    "The authorized user is not present in Central",
+                    403,
+                )
+            )
         redirect_uri = desktop_authority.authorize_desktop(
             db,
-            identity["_user"],
+            user,
             client_id=payload.client_id,
             redirect_uri=payload.redirect_uri,
             state=payload.state,

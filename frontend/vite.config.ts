@@ -16,16 +16,32 @@ function isAllowedGo2rtcMediaRequest(url: string | undefined) {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  const apiPort =
-    process.env.AEROGUARD_API_PORT ||
-    process.env.PORT ||
-    env.AEROGUARD_API_PORT ||
-    env.PORT ||
-    "8000";
-  const target =
-    env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${apiPort}`;
+  const isDesktop = mode === "desktop";
+  const apiPort = isDesktop
+    ? process.env.AEROGUARD_API_PORT || "8001"
+    : process.env.AEROGUARD_API_PORT ||
+      process.env.PORT ||
+      env.AEROGUARD_API_PORT ||
+      env.PORT ||
+      "8002";
+  if (isDesktop && Number(apiPort) === 8000) {
+    throw new Error("Desktop API proxy must not target the Central port 8000.");
+  }
+  const target = isDesktop
+    ? `http://127.0.0.1:${apiPort}`
+    : env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${apiPort}`;
+  const applicationMode = isDesktop ? "desktop" : "website";
 
   return {
+    define: {
+      "import.meta.env.VITE_AEROGUARD_APP_MODE":
+        JSON.stringify(applicationMode),
+    },
+    build: {
+      outDir:
+        process.env.AEROGUARD_RENDERER_OUTPUT_DIR ||
+        (isDesktop ? "dist-desktop" : "dist"),
+    },
     plugins: [
       react(),
       {
@@ -66,7 +82,8 @@ export default defineConfig(({ mode }) => {
     ],
     server: {
       host: env.AEROGUARD_DEV_HOST || "127.0.0.1",
-      port: 5173,
+      port: isDesktop ? 5175 : 5174,
+      strictPort: true,
       proxy: {
         "/api": {
           target,

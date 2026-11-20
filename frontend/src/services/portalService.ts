@@ -1,5 +1,6 @@
 import api, {
   type CustomerPortalAccount,
+  type CustomerPortalOnboarding,
   type CustomerPortalPayment,
 } from "./api";
 
@@ -14,6 +15,8 @@ export interface EarlyAccessInstallerDownload {
 }
 
 export const portalService = {
+  getOnboarding: () =>
+    api.get<CustomerPortalOnboarding>("/portal/onboarding"),
   getAccount: () => api.get<CustomerPortalAccount>("/portal/account"),
   getEarlyAccessInstaller: () =>
     api.get<EarlyAccessInstallerDownload>("/portal/early-access/installer"),
