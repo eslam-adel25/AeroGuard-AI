@@ -367,7 +367,11 @@ def login(payload: UserLogin, db: Session = Depends(get_db), request: Request = 
     normalized_username = (payload.username or "").strip()
     user = db.query(User).filter(User.username == normalized_username).first()
 
-    if not user or not verify_password(payload.password, user.password_hash):
+    if (
+        not user
+        or user.password_hash is None
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if (
         should_require_email_verification()

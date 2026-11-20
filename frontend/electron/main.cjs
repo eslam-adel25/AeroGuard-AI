@@ -91,7 +91,7 @@ app.on("second-instance", (_event, commandLine) => {
 const API_PORT = getApiPort(process.env);
 const DEV_SERVER_URL =
   process.env.AEROGUARD_DEV_SERVER_URL ||
-  "http://127.0.0.1:5174";
+  "http://127.0.0.1:5175";
 const API_BASE_URL = `http://127.0.0.1:${API_PORT}`;
 const PORTAL_URL_OPTIONS = {
   env: process.env,

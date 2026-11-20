@@ -30,7 +30,7 @@ function normalizePortalOrigin(value, { allowLocalWebsiteHttp = false } = {}) {
     allowLocalWebsiteHttp &&
     url.protocol === "http:" &&
     ["localhost", "127.0.0.1", "::1"].includes(hostname) &&
-    url.port === "5173";
+    url.port === "5174";
   if (
     (url.protocol !== "https:" && !isLocalWebsiteHttp) ||
     url.username ||

@@ -95,6 +95,10 @@ class DesktopAuthorizationResponse(BaseModel):
     redirect_uri: str
 
 
+class LegacyDesktopAuthorizationRequest(DesktopAuthorizationRequest):
+    assertion: str = Field(min_length=20, max_length=16384)
+
+
 class DesktopTokenRequest(BaseModel):
     grant_type: str
     client_id: str

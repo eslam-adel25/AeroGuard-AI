@@ -94,10 +94,10 @@ test("Desktop API port ignores the legacy PORT environment variable", () => {
   );
 });
 
-test("Desktop API port rejects the Website backend port", () => {
+test("Desktop API port rejects the Central backend port", () => {
   assert.throws(
     () => getApiPort({ AEROGUARD_API_PORT: "8000" }),
-    /must not use the Website port 8000/
+    /must not use the Central port 8000/
   );
 });
 

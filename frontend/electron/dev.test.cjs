@@ -13,10 +13,10 @@ test("Electron development config separates local Website and Desktop Vite origi
   const inherited = { KEEP_EXISTING: "present" };
   const environment = createDevelopmentEnvironment(inherited);
 
-  assert.equal(environment.AEROGUARD_DEV_PORTAL_ORIGIN, "http://localhost:5173");
+  assert.equal(environment.AEROGUARD_DEV_PORTAL_ORIGIN, "http://localhost:5174");
   assert.equal(
     environment.AEROGUARD_DEV_SERVER_URL,
-    "http://127.0.0.1:5174"
+    "http://127.0.0.1:5175"
   );
   assert.equal(environment.AEROGUARD_API_PORT, "8001");
   assert.equal(environment.ENVIRONMENT, "development");

@@ -1,0 +1,267 @@
+{
+  "central": {
+    "database": "aeroguard_central_test",
+    "excluded_secret_rows": {
+      "email_verifications": 2,
+      "refresh_tokens": 309
+    },
+    "tables": {
+      "activity_logs": {
+        "expected_id_sha256": "051439a75d0ccdfc59510b7a0ee8a998c5b7e90908382fd7d47b2eb41c1ea445",
+        "id_sets_match": true,
+        "source_or_projected_count": 327,
+        "target_count": 327,
+        "target_id_sha256": "051439a75d0ccdfc59510b7a0ee8a998c5b7e90908382fd7d47b2eb41c1ea445"
+      },
+      "customer_feature_permissions": {
+        "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "id_sets_match": true,
+        "source_or_projected_count": 0,
+        "target_count": 0,
+        "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "customer_profiles": {
+        "expected_id_sha256": "ef2e5634fc523901d7b4d59f14b331654b8f299841cb8d3cd181e51db32796ef",
+        "id_sets_match": true,
+        "source_or_projected_count": 8,
+        "target_count": 8,
+        "target_id_sha256": "ef2e5634fc523901d7b4d59f14b331654b8f299841cb8d3cd181e51db32796ef"
+      },
+      "email_verifications": {
+        "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "id_sets_match": true,
+        "source_or_projected_count": 0,
+        "target_count": 0,
+        "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "refresh_tokens": {
+        "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "id_sets_match": true,
+        "source_or_projected_count": 0,
+        "target_count": 0,
+        "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "roles": {
+        "expected_id_sha256": "8deafe0bfae50c1680f550ab0ece48b5a8dc0484e3a897ecfc434ad3fa782480",
+        "id_sets_match": true,
+        "source_or_projected_count": 4,
+        "target_count": 4,
+        "target_id_sha256": "8deafe0bfae50c1680f550ab0ece48b5a8dc0484e3a897ecfc434ad3fa782480"
+      },
+      "users": {
+        "expected_id_sha256": "cc8ca935ed96449f9a3507a2b47a3680e5d33b8b457405816a7c1cfc5438ca4a",
+        "id_sets_match": true,
+        "source_or_projected_count": 11,
+        "target_count": 11,
+        "target_id_sha256": "cc8ca935ed96449f9a3507a2b47a3680e5d33b8b457405816a7c1cfc5438ca4a"
+      }
+    }
+  },
+  "local": {
+    "2659ae7c-fa7b-4ce1-a95f-435165a12a29": {
+      "database": "aeroguard_local_test_65a12a29",
+      "tables": {
+        "activity_logs": {
+          "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "id_sets_match": true,
+          "source_or_projected_count": 0,
+          "target_count": 0,
+          "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "ai_events": {
+          "expected_id_sha256": "27d58bf8d4d2edda65bc3b58909cbdf3a7ac03e183ab8330ebaf3e4e216e0208",
+          "id_sets_match": true,
+          "source_or_projected_count": 709,
+          "target_count": 709,
+          "target_id_sha256": "27d58bf8d4d2edda65bc3b58909cbdf3a7ac03e183ab8330ebaf3e4e216e0208"
+        },
+        "cameras": {
+          "expected_id_sha256": "5770b6f076754f79ad428dd8dcf60d242d86e54d8c2cd6b0524c0c309d42d1ac",
+          "id_sets_match": true,
+          "source_or_projected_count": 3,
+          "target_count": 3,
+          "target_id_sha256": "5770b6f076754f79ad428dd8dcf60d242d86e54d8c2cd6b0524c0c309d42d1ac"
+        },
+        "detections": {
+          "expected_id_sha256": "1b1c2bba37670355c4172f4784410baa5dfc3de370fd78b419d1efd46f7882fd",
+          "id_sets_match": true,
+          "source_or_projected_count": 24134,
+          "target_count": 24134,
+          "target_id_sha256": "1b1c2bba37670355c4172f4784410baa5dfc3de370fd78b419d1efd46f7882fd"
+        },
+        "local_customer_profiles": {
+          "expected_id_sha256": "8c727e8118619def1cff157855ad0190d2506c8c9cfeb1c3cc203ee4b8d64e78",
+          "id_sets_match": true,
+          "source_or_projected_count": 1,
+          "target_count": 1,
+          "target_id_sha256": "8c727e8118619def1cff157855ad0190d2506c8c9cfeb1c3cc203ee4b8d64e78"
+        },
+        "local_feature_entitlements": {
+          "expected_id_sha256": "246943c490c7e5668835dcb1209015d957d965c884a5610230f66c0b90b7d0e6",
+          "id_sets_match": true,
+          "source_or_projected_count": 6,
+          "target_count": 6,
+          "target_id_sha256": "246943c490c7e5668835dcb1209015d957d965c884a5610230f66c0b90b7d0e6"
+        },
+        "local_identity_users": {
+          "expected_id_sha256": "d8d42eca9ea9764d5b712f6dd9654b4510ec9a7b013f10aa5b18916f16d7b613",
+          "id_sets_match": true,
+          "source_or_projected_count": 1,
+          "target_count": 1,
+          "target_id_sha256": "d8d42eca9ea9764d5b712f6dd9654b4510ec9a7b013f10aa5b18916f16d7b613"
+        },
+        "local_sessions": {
+          "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "id_sets_match": true,
+          "source_or_projected_count": 0,
+          "target_count": 0,
+          "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "reports": {
+          "expected_id_sha256": "05c26d53068bc9d053917f2b36ab77228a9041c32f996a7ef1023de828932c16",
+          "id_sets_match": true,
+          "source_or_projected_count": 46,
+          "target_count": 46,
+          "target_id_sha256": "05c26d53068bc9d053917f2b36ab77228a9041c32f996a7ef1023de828932c16"
+        },
+        "restricted_zones": {
+          "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "id_sets_match": true,
+          "source_or_projected_count": 0,
+          "target_count": 0,
+          "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "system_settings": {
+          "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "id_sets_match": true,
+          "source_or_projected_count": 0,
+          "target_count": 0,
+          "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "trackings": {
+          "expected_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "id_sets_match": true,
+          "source_or_projected_count": 0,
+          "target_count": 0,
+          "target_id_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "user_settings": {
+          "expected_id_sha256": "035ebdf9c2a8c408790beaff833d5123d1531c357877f904f303e74f0a73f9e4",
+          "id_sets_match": true,
+          "source_or_projected_count": 1,
+          "target_count": 1,
+          "target_id_sha256": "035ebdf9c2a8c408790beaff833d5123d1531c357877f904f303e74f0a73f9e4"
+        }
+      }
+    }
+  },
+  "post_copy_source_counts_match": true,
+  "source_counts": {
+    "activity_logs": 327,
+    "ai_events": 709,
+    "cameras": 3,
+    "customer_feature_permissions": 0,
+    "customer_profiles": 8,
+    "detections": 24134,
+    "email_verifications": 2,
+    "refresh_tokens": 309,
+    "reports": 48,
+    "restricted_zones": 0,
+    "roles": 4,
+    "system_settings": 0,
+    "trackings": 0,
+    "user_settings": 8,
+    "users": 11
+  },
+  "source_read_only": true,
+  "source_schema_differences": {
+    "activity_logs->activity_logs": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "ai_events->ai_events": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "cameras->cameras": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "customer_feature_permissions->customer_feature_permissions": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "customer_profiles->customer_profiles": {
+      "source_only_columns": [],
+      "target_only_columns": [
+        "rejected_at",
+        "rejected_by_user_id",
+        "rejection_message"
+      ],
+      "target_only_values": {
+        "rejected_at": null,
+        "rejected_by_user_id": null,
+        "rejection_message": null
+      }
+    },
+    "detections->detections": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "email_verifications->email_verifications": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "refresh_tokens->local_sessions": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "refresh_tokens->refresh_tokens": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "reports->reports": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "restricted_zones->restricted_zones": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "roles->roles": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "system_settings->system_settings": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "trackings->trackings": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "user_settings->user_settings": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    },
+    "users->users": {
+      "source_only_columns": [],
+      "target_only_columns": [],
+      "target_only_values": {}
+    }
+  }
+}

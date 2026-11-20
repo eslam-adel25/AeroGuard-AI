@@ -146,8 +146,8 @@ def _add_common_middleware(app: FastAPI, profile: RuntimeProfile) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
+            "http://localhost:5174",
+            "http://127.0.0.1:5174",
         ],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -177,6 +177,12 @@ def _set_openapi_runtime_profile(app: FastAPI, profile: RuntimeProfile) -> None:
     app.openapi = profile_openapi
 
 
+def _actual_database_name(connection, database_engine) -> str | None:
+    if database_engine.dialect.name == "postgresql":
+        return connection.scalar(text("SELECT current_database()"))
+    return database_engine.url.database
+
+
 def _register_runtime_readiness(
     app: FastAPI,
     profile: RuntimeProfile,
@@ -198,6 +204,7 @@ def _register_runtime_readiness(
 
         with database_engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+            database_name = _actual_database_name(connection, database_engine)
 
         try:
             central_identity_issuer = central_origin()
@@ -218,7 +225,7 @@ def _register_runtime_readiness(
         return {
             "status": "ok",
             "runtime_profile": profile.value,
-            "database_name": database_engine.url.database,
+            "database_name": database_name,
             "api_routes_ready": api_routes_ready,
             "central_identity_issuer": central_identity_issuer,
         }

@@ -18,7 +18,7 @@ const config = {
   allowedPortalOrigins: ["https://portal.example.test"],
 };
 const localWebsiteOptions = {
-  env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://localhost:5173" },
+  env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://localhost:5174" },
   isPackaged: false,
   config,
 };
@@ -145,7 +145,7 @@ test("development portal override is explicit and ignored by packaged builds", (
   );
   assert.equal(
     getPortalUrl("desktopAuthorize", {
-      env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://localhost:5173" },
+      env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://localhost:5174" },
       isPackaged: true,
       config,
     }),
@@ -154,7 +154,7 @@ test("development portal override is explicit and ignored by packaged builds", (
   assert.throws(
     () =>
       getPortalOrigin({
-        env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://dev.example.test:5173" },
+        env: { AEROGUARD_DEV_PORTAL_ORIGIN: "http://dev.example.test:5174" },
         isPackaged: false,
         config,
       }),
@@ -163,14 +163,14 @@ test("development portal override is explicit and ignored by packaged builds", (
 });
 
 test("development portal URLs use the local Website and exact Desktop authorization route", () => {
-  assert.equal(getPortalOrigin(localWebsiteOptions), "http://localhost:5173");
+  assert.equal(getPortalOrigin(localWebsiteOptions), "http://localhost:5174");
   assert.equal(
     getPortalUrl("desktopAuthorize", localWebsiteOptions),
-    "http://localhost:5173/desktop/authorize"
+    "http://localhost:5174/desktop/authorize"
   );
   assert.equal(
     isAllowedPortalUrl(
-      "http://localhost:5173/desktop/authorize",
+      "http://localhost:5174/desktop/authorize",
       localWebsiteOptions
     ),
     true
@@ -193,7 +193,7 @@ test("development portal URLs use the local Website and exact Desktop authorizat
   );
   assert.equal(
     `${authorizationUrl.origin}${authorizationUrl.pathname}`,
-    "http://localhost:5173/desktop/authorize"
+    "http://localhost:5174/desktop/authorize"
   );
   assert.equal(authorizationUrl.searchParams.get("client_id"), "aeroguard-desktop");
   assert.equal(
@@ -203,13 +203,13 @@ test("development portal URLs use the local Website and exact Desktop authorizat
   assert.equal(authorizationUrl.searchParams.get("code_challenge_method"), "S256");
 });
 
-test("development HTTP portal override only permits loopback Website port 5173", () => {
+test("development HTTP portal override only permits loopback Website port 5174", () => {
   for (const origin of [
-    "http://other.example.test:5173",
-    "http://localhost:5174",
+    "http://other.example.test:5174",
+    "http://localhost:5175",
     "http://localhost",
-    "http://user@localhost:5173",
-    "http://localhost:5173/path",
+    "http://user@localhost:5174",
+    "http://localhost:5174/path",
   ]) {
     assert.throws(
       () =>
@@ -272,15 +272,15 @@ test("Electron navigation handlers externalize only approved links and retain in
   installExternalNavigationHandlers(webContents, {
     shell,
     portalOptions: { config },
-    getInternalOrigin: () => "http://127.0.0.1:5173",
+    getInternalOrigin: () => "http://127.0.0.1:5174",
   });
 
   assert.deepEqual(
-    windowOpenHandler({ url: "http://127.0.0.1:5173/uploads/capture.jpg" }),
+    windowOpenHandler({ url: "http://127.0.0.1:5174/uploads/capture.jpg" }),
     { action: "allow" }
   );
   assert.deepEqual(
-    windowOpenHandler({ url: "blob:http://127.0.0.1:5173/capture" }),
+    windowOpenHandler({ url: "blob:http://127.0.0.1:5174/capture" }),
     { action: "allow" }
   );
   assert.deepEqual(
@@ -304,7 +304,7 @@ test("Electron navigation handlers externalize only approved links and retain in
   let prevented = false;
   willNavigateHandler(
     { preventDefault: () => { prevented = true; } },
-    "http://127.0.0.1:5173/portal"
+    "http://127.0.0.1:5174/portal"
   );
   assert.equal(prevented, false);
 

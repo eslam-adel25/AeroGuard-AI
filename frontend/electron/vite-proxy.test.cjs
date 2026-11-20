@@ -42,7 +42,7 @@ test("Desktop Vite uses its Local API port without Website proxy fallbacks", asy
         frontendRoot,
         "silent",
       ),
-      /must not target the Website port 8000/,
+      /must not target the Central port 8000/,
     );
   } finally {
     for (const [name, value] of Object.entries(originalEnvironment)) {

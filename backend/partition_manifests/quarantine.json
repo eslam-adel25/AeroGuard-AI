@@ -1,0 +1,54 @@
+{
+  "counts_by_table": {
+    "reports": 2,
+    "user_settings": 7
+  },
+  "records": [
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "b42b4617-2dc9-4a64-801d-7125f63e7510",
+      "table": "reports"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "6cec0922-1ff0-4226-a91a-cc8671e40d9d",
+      "table": "reports"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "e6ba9d92-47dd-4c3c-86a8-5a2a7bc8ff1b",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "50149737-7650-4d0f-b5b7-f065d8cc9141",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "317f8261-1a9c-4e75-88c7-d991347a90fe",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "33184d12-ebb9-4f79-a0db-c967f6d27085",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "bee0f39c-97c6-4324-8622-628aae006b8e",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "0f4d00bf-3e88-4c32-ab1e-f95d692c8495",
+      "table": "user_settings"
+    },
+    {
+      "reason": "customer-has-no-local-target-or-projected-owner",
+      "record_id": "23e5b0c7-5bb3-4629-9c61-c43a59d12e90",
+      "table": "user_settings"
+    }
+  ],
+  "total": 9
+}

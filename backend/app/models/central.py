@@ -43,6 +43,7 @@ CENTRAL_TABLES = LEGACY_CENTRAL_TABLES + (
     "central_devices",
     "central_oauth_codes",
     "central_dpop_proofs",
+    "central_legacy_assertion_jtis",
     "central_local_exchange_tickets",
     "central_revocation_tickets",
     "central_revocation_events",
@@ -54,6 +55,7 @@ CENTRAL_TABLES = LEGACY_CENTRAL_TABLES + (
 central_registry, CentralBase = new_registry()
 CentralBase.__name__ = "CentralBase"
 central_tables = copy_tables(CentralBase.metadata, LEGACY_CENTRAL_TABLES)
+central_tables["users"].c.password_hash.nullable = True
 
 from .types import GUID
 
@@ -147,6 +149,13 @@ central_tables.update(
                 "jti",
                 name="uq_central_dpop_proof_thumbprint_jti",
             ),
+        ),
+        "central_legacy_assertion_jtis": Table(
+            "central_legacy_assertion_jtis",
+            CentralBase.metadata,
+            Column("jti", String(200), primary_key=True),
+            Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
+            Column("consumed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
         ),
         "central_local_exchange_tickets": Table(
             "central_local_exchange_tickets",
@@ -496,6 +505,7 @@ CentralSigningKey = _mapped_class("CentralSigningKey")
 CentralDevice = _mapped_class("CentralDevice")
 CentralOAuthCode = _mapped_class("CentralOAuthCode")
 CentralDpopProof = _mapped_class("CentralDpopProof")
+CentralLegacyAssertionJti = _mapped_class("CentralLegacyAssertionJti")
 CentralLocalExchangeTicket = _mapped_class("CentralLocalExchangeTicket")
 CentralRevocationTicket = _mapped_class("CentralRevocationTicket")
 CentralRevocationEvent = _mapped_class("CentralRevocationEvent")
@@ -605,6 +615,7 @@ for class_name in (
     "CentralDevice",
     "CentralOAuthCode",
     "CentralDpopProof",
+    "CentralLegacyAssertionJti",
     "CentralLocalExchangeTicket",
     "CentralRevocationTicket",
     "CentralRevocationEvent",
@@ -622,6 +633,7 @@ for class_name in (
         "CentralDevice": "central_devices",
         "CentralOAuthCode": "central_oauth_codes",
         "CentralDpopProof": "central_dpop_proofs",
+        "CentralLegacyAssertionJti": "central_legacy_assertion_jtis",
         "CentralLocalExchangeTicket": "central_local_exchange_tickets",
         "CentralRevocationTicket": "central_revocation_tickets",
         "CentralRevocationEvent": "central_revocation_events",

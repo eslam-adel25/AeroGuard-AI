@@ -1,4 +1,6 @@
 import json
+import os
+from types import SimpleNamespace
 
 import pytest
 from dotenv import dotenv_values
@@ -9,12 +11,14 @@ from sqlalchemy.pool import StaticPool
 from app.database import session as database_session
 from app.core.runtime_profile import (
     RuntimeProfile,
+    load_profile_environment,
     resolve_database_url,
     resolve_runtime_profile,
 )
 from app.database.session import get_db
 from app.api.v1 import auth, desktop as desktop_api, portal, uploads, websocket_api
 from app.main import (
+    _actual_database_name,
     create_central_app,
     create_legacy_compatibility_app,
     create_local_app,
@@ -49,6 +53,76 @@ def _included_routers(app):
     ]
 
 
+def test_central_dotenv_does_not_load_or_keep_other_database_urls(
+    tmp_path, monkeypatch
+):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "DATABASE_URL=postgresql://legacy-from-file/aeroguard_db\n"
+        "AEROGUARD_CENTRAL_DATABASE_URL=postgresql://wrong-from-file/other\n"
+        "AEROGUARD_LOCAL_DATABASE_URL=postgresql://local-from-file/aeroguard_local\n"
+        "AEROGUARD_TEST_SETTING=loaded\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AEROGUARD_RUNTIME_PROFILE", "central")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://legacy-from-process/aeroguard_db")
+    monkeypatch.setenv(
+        "AEROGUARD_CENTRAL_DATABASE_URL",
+        "postgresql://approved-process/aeroguard_central_test",
+    )
+    monkeypatch.setenv(
+        "AEROGUARD_LOCAL_DATABASE_URL",
+        "postgresql://local-from-process/aeroguard_local",
+    )
+    monkeypatch.delenv("AEROGUARD_TEST_SETTING", raising=False)
+
+    load_profile_environment(env_file)
+
+    assert "DATABASE_URL" not in os.environ
+    assert os.environ["AEROGUARD_CENTRAL_DATABASE_URL"].endswith(
+        "/aeroguard_central_test"
+    )
+    assert "AEROGUARD_LOCAL_DATABASE_URL" not in os.environ
+    assert os.environ["AEROGUARD_TEST_SETTING"] == "loaded"
+
+
+def test_legacy_dotenv_still_loads_its_database_url_only(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "DATABASE_URL=postgresql://legacy-from-file/aeroguard_db\n"
+        "AEROGUARD_CENTRAL_DATABASE_URL=postgresql://central-from-file/aeroguard_central_test\n"
+        "AEROGUARD_LOCAL_DATABASE_URL=postgresql://local-from-file/aeroguard_local\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("AEROGUARD_RUNTIME_PROFILE", "legacy")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "AEROGUARD_CENTRAL_DATABASE_URL",
+        "postgresql://central-from-process/aeroguard_central_test",
+    )
+    monkeypatch.setenv(
+        "AEROGUARD_LOCAL_DATABASE_URL",
+        "postgresql://local-from-process/aeroguard_local",
+    )
+
+    load_profile_environment(env_file)
+
+    assert os.environ["DATABASE_URL"].endswith("/aeroguard_db")
+    assert "AEROGUARD_CENTRAL_DATABASE_URL" not in os.environ
+    assert "AEROGUARD_LOCAL_DATABASE_URL" not in os.environ
+
+
+def test_postgres_readiness_reports_the_connected_database_name():
+    class Connection:
+        def scalar(self, statement):
+            assert str(statement) == "SELECT current_database()"
+            return "aeroguard_central_test"
+
+    engine = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql"),
+        url=SimpleNamespace(database="different-configured-name"),
+    )
+    assert _actual_database_name(Connection(), engine) == "aeroguard_central_test"
 def test_central_profile_mounts_identity_and_owner_routes_only(isolated_engine):
     app = create_central_app(database_engine=isolated_engine)
     routes = _http_routes(app)

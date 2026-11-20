@@ -34,7 +34,7 @@ function getApiPort(env = process.env) {
     throw new Error("AEROGUARD_API_PORT must be an integer from 1 to 65535.");
   }
   if (port === 8000) {
-    throw new Error("Desktop API must not use the Website port 8000.");
+    throw new Error("Desktop API must not use the Central port 8000.");
   }
   return port;
 }
