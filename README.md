@@ -4,6 +4,66 @@
 
 # AeroGuard AI
 
+<!-- PROJECT OVERVIEW -->
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Core%20Features-Implemented-2ea44f?style=flat-square" />
+  <img src="https://img.shields.io/badge/Advanced%20Features-Under%20Testing-d97706?style=flat-square" />
+  <img src="https://img.shields.io/badge/Fire%20Device-Prototype%20In%20Progress-e67e22?style=flat-square" />
+  <img src="https://img.shields.io/badge/Drone-Planned-8a8f98?style=flat-square" />
+</p>
+
+---
+
+## 01. AeroGuard AI – Smart Surveillance Platform
+
+AeroGuard AI is an intelligent security surveillance platform powered by Artificial Intelligence (AI) and Computer Vision. It aims to enhance traditional surveillance systems by analyzing camera streams, detecting events, and centrally documenting and managing them through a unified interface.
+
+### Implemented Features
+
+- **Intrusion and Restricted Area Detection:** Detects unauthorized entry into predefined restricted areas and generates alerts when violations are detected.
+- **Fire and Smoke Detection:** Analyzes camera streams to identify potential signs of fire and smoke.
+- **Abandoned Object Detection:** Detects unattended bags and other objects left behind in monitored areas.
+- **Smart People Counting:** Uses virtual lines at entrances to track movement direction and record the number of entries and exits.
+- **Centralized Dashboard:** Displays recorded events, their details, and timestamps.
+- **Camera Status Monitoring:** Displays the number and operational status of connected and disconnected cameras.
+- **Event Documentation:** Captures and stores a screenshot for each detected event, making it easier to review incidents and access their associated recordings.
+
+### Programmatically Implemented Features Under Testing
+
+- **Image-Based Person Search:** Allows users to provide a reference image, enabling the system to search for visually matching individuals across different surveillance camera streams.
+- **Human Behavior Analysis:** Analyzes movement patterns and identifies unusual behavioral activities that may require further review or trigger alerts.
+
+---
+
+## 02. AeroGuard Fire Suppression Device
+
+The project includes the development of a specialized fire suppression device designed to extinguish fires without using water or conventional fire extinguishers. It is intended to become an integral part of the AeroGuard integrated incident response system.
+
+### Development Status
+
+The first development phase has been completed, and the project has now moved into its second phase, which focuses on manufacturing the initial prototype.
+
+The manufacturing process is currently underway. The device has not yet undergone testing and has not reached the production stage.
+
+---
+
+## 03. Drone Integration
+
+The project's future vision includes integrating the fire suppression device with a drone capable of carrying the device and autonomously navigating to an incident location when an event is detected by the AeroGuard platform, supporting remote incident response.
+
+The drone is also planned to be equipped with an AI-powered camera integrated with the surveillance network. This integration is intended to leverage existing camera feeds to locate incidents more accurately and assist in searching for missing persons, including areas that are difficult for fixed surveillance cameras to cover.
+
+### Implementation Status
+
+Drone development has not started yet, as the project requires the necessary permits and authorizations from the relevant military authorities, which have not yet been granted.
+
+Therefore, drone development and its integration with the platform and fire suppression device remain part of the project's future development phases.
+
+---
+
+<!-- END OF PROJECT OVERVIEW -->
+
 <img src="docs/assets/technology-stack.svg" alt="AeroGuard AI technology stack grouped by languages, frontend, backend, AI and vision, database, APIs and security, reporting, and development tools" width="100%" />
 
 **Camera monitoring, AI-assisted detection, event review, and operational reporting**
@@ -14,7 +74,7 @@ A full-stack computer vision platform integrating FastAPI, OpenCV, and Ultralyti
 
 </div>
 
-AeroGuard AI is a full-stack application with a FastAPI backend and a React/TypeScript frontend. It manages RTSP streams, uploaded video files, and local OpenCV camera inputs; executes object detection and configured spatial/behavioral camera rules; persists detection and alert records; and provides live monitoring, event review, analytics, and operational report exports.
+AeroGuard AI has two frontend experiences sharing a React/TypeScript codebase: the Website portal for customer and owner account workflows, and the Electron Desktop application for local camera operations. `npm run dev` starts Website Mode; on Windows, `.\run-desktop-dev.ps1` preflights the Local database and starts Desktop Mode through `npm run electron:dev`. The FastAPI backend supports Desktop operations including RTSP streams, AI detection, event review, analytics, and reports.
 
 > [!IMPORTANT]
 > **Implementation Scope & Status**: This document details the implementation present in this codebase, not a prospective product roadmap or certified production deployment. Review [Security and limitations](#security-and-limitations) prior to exposing any instance to an external network.
@@ -89,18 +149,17 @@ AeroGuard AI is a full-stack application with a FastAPI backend and a React/Type
 
 The following matrix documents the operational readiness of features in the current codebase.
 
-| Functional Area | Current Implementation Status | Architectural Notes |
-| :--- | :--- | :--- |
-| **User Authentication** | Implemented | Registration, login, access tokens, refresh tokens, password hashing via bcrypt (12 rounds). |
-| **Email Verification** | Optional | Controlled via `REQUIRE_EMAIL_VERIFICATION`; requires functional SMTP configuration for external transmission. |
-| **Camera Management** | Implemented | Validated for RTSP/RTSPS network streams, uploaded video files, and backend OpenCV device index `0`. |
-| **Object Detection & Inference** | Implemented | Runs in the backend process using a shared YOLO model with per-camera runtime isolation. |
-| **Spatial & Behavioral Rules** | Implemented | Restricted areas, tripwire/direction vectors, loitering detection, and baggage ownership rules present in processor. |
-| **Hazard Alerts (Fire / Smoke)** | Implemented (Gated) | Code paths exist and are gated by user settings; dependent on labels emitted by the configured model weights. |
-| **Crowd Density & Advanced Settings** | Partial | Settings schema and UI controls exist; not all configuration fields are consumed by the runtime engine. |
-| **Real-Time Telemetry & Alarms** | Implemented | Dispatched over the dashboard WebSocket; note that audience isolation filtering varies by message type. |
-| **Reporting & Export Pipeline** | Implemented | Aggregated from relational detection records; supports JSON snapshots, PDF, CSV, and Excel exports. |
-
+| Functional Area                       | Current Implementation Status | Architectural Notes                                                                                                  |
+| :------------------------------------ | :---------------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| **User Authentication**               | Implemented                   | Registration, login, access tokens, refresh tokens, password hashing via bcrypt (12 rounds).                         |
+| **Email Verification**                | Optional                      | Controlled via `REQUIRE_EMAIL_VERIFICATION`; requires functional SMTP configuration for external transmission.       |
+| **Camera Management**                 | Implemented                   | Validated for RTSP/RTSPS network streams, uploaded video files, and backend OpenCV device index `0`.                 |
+| **Object Detection & Inference**      | Implemented                   | Runs in the backend process using a shared YOLO model with per-camera runtime isolation.                             |
+| **Spatial & Behavioral Rules**        | Implemented                   | Restricted areas, tripwire/direction vectors, loitering detection, and baggage ownership rules present in processor. |
+| **Hazard Alerts (Fire / Smoke)**      | Implemented (Gated)           | Code paths exist and are gated by user settings; dependent on labels emitted by the configured model weights.        |
+| **Crowd Density & Advanced Settings** | Partial                       | Settings schema and UI controls exist; not all configuration fields are consumed by the runtime engine.              |
+| **Real-Time Telemetry & Alarms**      | Implemented                   | Dispatched over the dashboard WebSocket; note that audience isolation filtering varies by message type.              |
+| **Reporting & Export Pipeline**       | Implemented                   | Aggregated from relational detection records; supports JSON snapshots, PDF, CSV, and Excel exports.                  |
 
 > [!NOTE]
 > The designation **Implemented** reflects executable code paths. It does not constitute a guaranteed detection accuracy threshold or service-level agreement (SLA). Environmental visibility, model class mapping, zone definitions, and host hardware resources directly dictate operational behavior.
@@ -156,8 +215,8 @@ flowchart LR
 1. **Routing and API Structure**: FastAPI mounts HTTP routers beneath `/api/v1` alongside the persistent `/ws/dashboard` WebSocket endpoint. Database sessions are managed through scoped SQLAlchemy providers.
 2. **Lifecycle and Schema Validation**: Application startup triggers table creation via ORM metadata, executes a PostgreSQL catalog compatibility routine, and binds the AI processor singleton to the settings service.
 3. **In-Process Inference Engine**: Initialized as a singleton in `backend/app/ai/processor.py`. Camera ingestion workers run as background tasks within the primary backend process.
-   - *State Volatility*: Workers are not persistent background daemons. A backend process restart terminates running workers and purges in-memory tracker states, alarm flags, and person identity sessions.
-   - *Concurrency Model*: The YOLO model instance is shared across all active streams; inference passes are protected by a threading lock. Ingestion, tracking, loitering timers, and spatial rules maintain strict per-camera isolation.
+   - _State Volatility_: Workers are not persistent background daemons. A backend process restart terminates running workers and purges in-memory tracker states, alarm flags, and person identity sessions.
+   - _Concurrency Model_: The YOLO model instance is shared across all active streams; inference passes are protected by a threading lock. Ingestion, tracking, loitering timers, and spatial rules maintain strict per-camera isolation.
 4. **Client Proxying**: In local development, Vite proxies `/api`, `/ws`, and `/uploads` directly to FastAPI. Upload requests require bearer authentication and a database ownership match; WebSocket sessions authenticate via query string parameters.
 
 ---
@@ -207,38 +266,38 @@ The source tree is divided into an isolated FastAPI backend service, a React/Typ
 
 ### Core Backend Modules
 
-| Module Path | Core Responsibilities |
-| :--- | :--- |
-| `backend/app/main.py` | Application factory, lifecycle hooks, CORS policies, security headers, and router registrations. |
-| `backend/app/database/session.py` | Environment loading (`backend/.env`), SQLAlchemy engine configuration, session generators, and startup schema verification. |
-| `backend/app/models/models.py` | ORM entity definitions, foreign key constraints, indexes, and relationship graphs. |
-| `backend/app/api/v1/cameras.py` | Camera provisioning, stream validation, worker start/stop endpoints, zone geometry, and authenticated MJPEG feeds. |
-| `backend/app/ai/processor.py` | Worker lifecycle, frame decoding, inference lock coordination, tracking integration, rule evaluation, and alarm state dispatch. |
-| `backend/app/ai/tracker.py` | Greedy IoU tracking engine and adapter abstraction for optional external trackers. |
-| `backend/app/ai/identity.py` | In-memory session identity registry used during active stream analysis. |
-| `backend/app/services/ai_service.py` | Event registration, disk screenshot persistence, and `ai_event` WebSocket broadcasts. |
-| `backend/app/api/v1/websocket_api.py` | Dashboard WebSocket authentication handshake and initial authorized alarm snapshot assembly. |
-| `backend/app/websocket/manager.py` | Active socket registry, audience scoping logic, and network message delivery. |
-| `backend/app/services/report_service.py` | Detection query filtering, summary metric aggregation, and report payload composition. |
-| `backend/app/utils/report_generator.py` | Programmatic PDF layout, data table composition, and file output. |
+| Module Path                              | Core Responsibilities                                                                                                           |
+| :--------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| `backend/app/main.py`                    | Application factory, lifecycle hooks, CORS policies, security headers, and router registrations.                                |
+| `backend/app/database/session.py`        | Environment loading (`backend/.env`), SQLAlchemy engine configuration, session generators, and startup schema verification.     |
+| `backend/app/models/models.py`           | ORM entity definitions, foreign key constraints, indexes, and relationship graphs.                                              |
+| `backend/app/api/v1/cameras.py`          | Camera provisioning, stream validation, worker start/stop endpoints, zone geometry, and authenticated MJPEG feeds.              |
+| `backend/app/ai/processor.py`            | Worker lifecycle, frame decoding, inference lock coordination, tracking integration, rule evaluation, and alarm state dispatch. |
+| `backend/app/ai/tracker.py`              | Greedy IoU tracking engine and adapter abstraction for optional external trackers.                                              |
+| `backend/app/ai/identity.py`             | In-memory session identity registry used during active stream analysis.                                                         |
+| `backend/app/services/ai_service.py`     | Event registration, disk screenshot persistence, and `ai_event` WebSocket broadcasts.                                           |
+| `backend/app/api/v1/websocket_api.py`    | Dashboard WebSocket authentication handshake and initial authorized alarm snapshot assembly.                                    |
+| `backend/app/websocket/manager.py`       | Active socket registry, audience scoping logic, and network message delivery.                                                   |
+| `backend/app/services/report_service.py` | Detection query filtering, summary metric aggregation, and report payload composition.                                          |
+| `backend/app/utils/report_generator.py`  | Programmatic PDF layout, data table composition, and file output.                                                               |
 
 ### Core Frontend Modules
 
-| Module Path | Core Responsibilities |
-| :--- | :--- |
-| `frontend/src/App.tsx` | Authenticated application container, view state switching, notification listener, and session termination. |
-| `frontend/src/components/Sidebar.tsx` | Primary navigation control supporting operational dashboard views. |
-| `frontend/src/pages/Dashboard.tsx` | Primary operations center: live stream viewing, PTZ/worker controls, zone overlays, alarm banners, and camera telemetry. |
-| `frontend/src/pages/Cameras.tsx` | Ingestion source provisioning (LIVE, UPLOAD, USB), camera lifecycle management, and stream deletion. |
-| `frontend/src/pages/Analytics.tsx` | Temporal/camera filtering, metric visualizations, detection breakdown, and on-demand PDF report compilation. |
-| `frontend/src/pages/AlertHistory.tsx` | Historical AI event viewer with tabular sorting and screenshot review modal. |
-| `frontend/src/pages/Profile.tsx` | User profile modifications, credential rotation, avatar upload, and active session termination. |
-| `frontend/src/pages/Settings.tsx` | User preference management (confidence thresholds, frame skipping, audio/visual alerts, notification rules). |
-| `frontend/src/pages/Reports.tsx` | Standalone report viewer component (the active UI routes the `"reports"` key to `Analytics.tsx`). |
-| `frontend/src/services/api.ts` | Axios instance initialization, request token interceptor, and typed service endpoints. |
-| `frontend/src/services/socket.ts` | Singleton WebSocket client, typed message dispatching, and subscriber multiplexing. |
-| `frontend/src/services/notificationService.ts` | Historical event fetching and real-time socket event bridge for notification toasts. |
-| `frontend/src/i18n/` | Internationalization dictionary initialization supporting English and Arabic translations. |
+| Module Path                                    | Core Responsibilities                                                                                                    |
+| :--------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `frontend/src/App.tsx`                         | Authenticated application container, view state switching, notification listener, and session termination.               |
+| `frontend/src/components/Sidebar.tsx`          | Primary navigation control supporting operational dashboard views.                                                       |
+| `frontend/src/pages/Dashboard.tsx`             | Primary operations center: live stream viewing, PTZ/worker controls, zone overlays, alarm banners, and camera telemetry. |
+| `frontend/src/pages/Cameras.tsx`               | Ingestion source provisioning (LIVE, UPLOAD, USB), camera lifecycle management, and stream deletion.                     |
+| `frontend/src/pages/Analytics.tsx`             | Temporal/camera filtering, metric visualizations, detection breakdown, and on-demand PDF report compilation.             |
+| `frontend/src/pages/AlertHistory.tsx`          | Historical AI event viewer with tabular sorting and screenshot review modal.                                             |
+| `frontend/src/pages/Profile.tsx`               | User profile modifications, credential rotation, avatar upload, and active session termination.                          |
+| `frontend/src/pages/Settings.tsx`              | User preference management (confidence thresholds, frame skipping, audio/visual alerts, notification rules).             |
+| `frontend/src/pages/Reports.tsx`               | Standalone report viewer component (the active UI routes the `"reports"` key to `Analytics.tsx`).                        |
+| `frontend/src/services/api.ts`                 | Axios instance initialization, request token interceptor, and typed service endpoints.                                   |
+| `frontend/src/services/socket.ts`              | Singleton WebSocket client, typed message dispatching, and subscriber multiplexing.                                      |
+| `frontend/src/services/notificationService.ts` | Historical event fetching and real-time socket event bridge for notification toasts.                                     |
+| `frontend/src/i18n/`                           | Internationalization dictionary initialization supporting English and Arabic translations.                               |
 
 ---
 
@@ -248,14 +307,14 @@ The source tree is divided into an isolated FastAPI backend service, a React/Typ
 
 The application shell uses a state-driven navigation router keyed to the sidebar state rather than independent browser paths for each authenticated view.
 
-| View Key | Component | Primary Operational Workflow |
-| :--- | :--- | :--- |
-| `dashboard` | `Dashboard` | Select active camera, monitor live stream/telemetry, toggle worker lifecycle, configure polygonal zones, and review active alarms. |
-| `cameras` | `Cameras` | Register new camera sources (`LIVE`, `UPLOAD`, `USB`), review source health, start/stop ingestion, and delete camera records. |
-| `reports` | `Analytics` | Filter historical detection metrics, view analytical distributions, and trigger PDF report compilation. |
-| `alerts` | `AlertHistory` | Paginated review of historical `AIEvent` entities with integrated screenshot modal viewing. |
-| `users` | `Profile` | Self-service profile updates, password changes, avatar uploads, and active refresh-token session invalidation. |
-| `settings` | `Settings` | Inspect, update, and reset user-level detection parameters and notification preferences. |
+| View Key    | Component      | Primary Operational Workflow                                                                                                       |
+| :---------- | :------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `dashboard` | `Dashboard`    | Select active camera, monitor live stream/telemetry, toggle worker lifecycle, configure polygonal zones, and review active alarms. |
+| `cameras`   | `Cameras`      | Register new camera sources (`LIVE`, `UPLOAD`, `USB`), review source health, start/stop ingestion, and delete camera records.      |
+| `reports`   | `Analytics`    | Filter historical detection metrics, view analytical distributions, and trigger PDF report compilation.                            |
+| `alerts`    | `AlertHistory` | Paginated review of historical `AIEvent` entities with integrated screenshot modal viewing.                                        |
+| `users`     | `Profile`      | Self-service profile updates, password changes, avatar uploads, and active refresh-token session invalidation.                     |
+| `settings`  | `Settings`     | Inspect, update, and reset user-level detection parameters and notification preferences.                                           |
 
 > [!NOTE]
 > **Localization and Text Direction**: The client includes translation dictionaries for English (`en`) and Arabic (`ar`), stored in `localStorage` under `ag_language`. Both configurations force `document.documentElement.dir = "ltr"`; the interface does not implement right-to-left (RTL) styling.
@@ -293,6 +352,7 @@ The backend entry point in `backend/app/main.py` coordinates initialization thro
 
 > [!WARNING]
 > **Database Migrations and Engine Compatibility**:
+>
 > - The startup schema compatibility routine relies on PostgreSQL catalog tables (`information_schema`). While SQLite fallback branches exist in `session.py`, PostgreSQL is strictly required for full operation and reporting.
 > - `create_all()` will not alter existing columns or apply complex schema diffs. Always maintain and execute Alembic revisions (`alembic upgrade head`) and perform database backups before updating production environments.
 
@@ -313,11 +373,11 @@ The backend entry point in `backend/app/main.py` coordinates initialization thro
 
 ### Supported Source Types
 
-| Ingestion Type | Provisioning Verification | Runtime Execution Mechanics |
-| :--- | :--- | :--- |
-| `LIVE` / `NVR` | Validates `rtsp://` or `rtsps://` scheme and probes endpoint for decodable frames. | go2rtc ingests the source once; the browser receives WebRTC (MSE fallback) and the camera-owned reader reads the RTSP restream. |
-| `UPLOAD` | Validates extensions (`.mp4`, `.mov`, `.avi`, `.mkv`, `.webm`) and 200 MiB file ceiling. | Saves file to `backend/uploads/videos/`; a paced source reader publishes live frames and fills the bounded AI input buffer. |
-| `USB` | Overrides input string to `"0"`. | Binds to OpenCV device index `0` on the host operating system. |
+| Ingestion Type | Provisioning Verification                                                                | Runtime Execution Mechanics                                                                                                     |
+| :------------- | :--------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| `LIVE` / `NVR` | Validates `rtsp://` or `rtsps://` scheme and probes endpoint for decodable frames.       | go2rtc ingests the source once; the browser receives WebRTC (MSE fallback) and the camera-owned reader reads the RTSP restream. |
+| `UPLOAD`       | Validates extensions (`.mp4`, `.mov`, `.avi`, `.mkv`, `.webm`) and 200 MiB file ceiling. | Saves file to `backend/uploads/videos/`; a paced source reader publishes live frames and fills the bounded AI input buffer.     |
+| `USB`          | Overrides input string to `"0"`.                                                         | Binds to OpenCV device index `0` on the host operating system.                                                                  |
 
 ### Start, Stop, and Worker Lifecycle
 
@@ -341,13 +401,13 @@ sequenceDiagram
     API->>DB: Persist Camera status as 'Processing'
     API->>Worker: Dispatch process_camera via BackgroundTasks
     API-->>UI: Return HTTP 200 (Scheduled)
-    
+
     Source->>Source: Open VideoCapture and publish live frames
     Source->>Source: Replace prior frame in bounded AI input buffer
     Worker->>Worker: Consume newest frame and allocate tracker state
     Worker->>DB: Record detections and alert events
     Worker-->>UI: Broadcast 'Running' & telemetry via WebSocket
-    
+
     UI->>API: Stop request: POST /cameras/{id}/stop
     API->>Engine: Set AI-worker stop flag
     Worker->>Worker: Exit inference loop and clear AI tracking state
@@ -360,7 +420,7 @@ sequenceDiagram
 
 1. **Reservation Locking**: The start endpoint registers an internal reservation before probing external streams. Duplicate start requests for an active camera are rejected, while an already-running camera returns immediately.
 2. **Cancellation Handling**: If a stop command is issued while a camera is still probing, the reservation is canceled and the background task exits before opening the stream.
-3. **Asynchronous Dispatch**: The HTTP response confirms that the worker was *scheduled* via FastAPI `BackgroundTasks`. The camera status initially transitions to `Processing`, followed by `Running` once the first frame decodes successfully.
+3. **Asynchronous Dispatch**: The HTTP response confirms that the worker was _scheduled_ via FastAPI `BackgroundTasks`. The camera status initially transitions to `Processing`, followed by `Running` once the first frame decodes successfully.
 4. **State Reconciliation**: The `GET /cameras/` endpoint overlays the processor's in-memory status onto database records. If the database indicates `Processing` but no active worker exists, the API reports `Offline`.
 5. **Independent Lifecycles**: `POST /cameras/{id}/stop` stops AI inference only. The source reader and live-frame publication continue, and camera status remains `Running` while frames are recent. Camera deletion and application shutdown stop the source reader and release its capture handle.
 
@@ -446,19 +506,19 @@ The processing pipeline separates analytical metrics from operational alerts:
 flowchart TD
     Detections["Decoded Detections"] --> Filter["Apply Confidence Threshold"]
     Filter --> Trackers["Update Camera Tracker"]
-    
+
     Trackers --> ZoneRule{"Restricted Area?"}
     ZoneRule -- "Box inside polygon" --> AlertZone["Raise Restricted Area Alert"]
-    
+
     Trackers --> TripRule{"Tripwire / Direction?"}
     TripRule -- "Crosses line / vector" --> AlertTrip["Raise Tripwire / Vector Alert"]
-    
+
     Trackers --> LoiterRule{"Loitering Check?"}
     LoiterRule -- "Time > threshold" --> AlertLoiter["Raise Loitering Alert"]
-    
+
     Trackers --> BagRule{"Baggage Ownership?"}
     BagRule -- "Unattended > timeout" --> AlertBag["Raise Abandoned Bag Alert"]
-    
+
     Trackers --> HazardRule{"Fire / Smoke Labels?"}
     HazardRule -- "Model class match" --> AlertHazard["Raise Hazard Alert"]
 ```
@@ -522,9 +582,7 @@ Upon successful connection, the server validates the token and transmits an init
     "states": {
       "c8b6f3a1-2d4e-4e6a-8b9c-0d1e2f3a4b5c": {
         "active": true,
-        "sources": [
-          "RESTRICTED AREA"
-        ]
+        "sources": ["RESTRICTED AREA"]
       }
     }
   }
@@ -533,13 +591,13 @@ Upon successful connection, the server validates the token and transmits an init
 
 ### Messages Observed in the Implementation
 
-| Event Type | Payload Fields | Purpose and Dispatch Rules |
-| :--- | :--- | :--- |
-| `alarm_state_snapshot` | `states` (dictionary of camera IDs containing `active` and `sources`) | Sent to newly connected clients to establish baseline alarm state. |
-| `alarm_state` | `camera_id`, `active`, `sources` | Emitted on alarm state transitions. Filtered by camera ownership. |
-| `camera_status` | `camera_id`, `status` (`Processing`, `Running`, `Offline`) | Emitted on worker lifecycle changes. Delivered to the camera's customer; Owner receives platform-wide broadcasts. |
-| `ai_status` | `camera_id`, `fps`, object counts, `critical_alerts`, optional `detection_overlay` with frame sequence, backend capture timestamp, and `pipeline_timing` | Real-time processing telemetry and overlay positions. Delivered to the camera's customer; Owner receives platform-wide broadcasts. |
-| `ai_event` | `event_id`, `camera_id`, `detection_type`, `severity`, `confidence`, `timestamp`, `screenshot_path` | Dispatched when an alert is created or updated. Filtered by camera ownership. |
+| Event Type             | Payload Fields                                                                                                                                           | Purpose and Dispatch Rules                                                                                                         |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `alarm_state_snapshot` | `states` (dictionary of camera IDs containing `active` and `sources`)                                                                                    | Sent to newly connected clients to establish baseline alarm state.                                                                 |
+| `alarm_state`          | `camera_id`, `active`, `sources`                                                                                                                         | Emitted on alarm state transitions. Filtered by camera ownership.                                                                  |
+| `camera_status`        | `camera_id`, `status` (`Processing`, `Running`, `Offline`)                                                                                               | Emitted on worker lifecycle changes. Delivered to the camera's customer; Owner receives platform-wide broadcasts.                  |
+| `ai_status`            | `camera_id`, `fps`, object counts, `critical_alerts`, optional `detection_overlay` with frame sequence, backend capture timestamp, and `pipeline_timing` | Real-time processing telemetry and overlay positions. Delivered to the camera's customer; Owner receives platform-wide broadcasts. |
+| `ai_event`             | `event_id`, `camera_id`, `detection_type`, `severity`, `confidence`, `timestamp`, `screenshot_path`                                                      | Dispatched when an alert is created or updated. Filtered by camera ownership.                                                      |
 
 > [!NOTE]
 > Customer WebSocket audiences are resolved from database-backed CustomerProfile membership. The platform Owner is the only role that receives platform-wide broadcasts.
@@ -550,22 +608,22 @@ Upon successful connection, the server validates the token and transmits an init
 
 Relational data is stored in PostgreSQL using SQLAlchemy ORM entities with UUID primary keys and JSON/JSONB metadata columns.
 
-| Model | Schema Role and Description |
-| :--- | :--- |
-| `Role` | User role definition (e.g., `Owner`, `Administrator`, `Officer`); Owner is separate from Administrator. |
-| `User` | User accounts, hashed passwords, verification state, and profile references. |
-| `CustomerProfile` | One-to-one customer lifecycle, access state, optional camera quota, and feature entitlement linked to an existing user. |
-| `CustomerFeaturePermission` | Per-customer feature grants or denials, unique by customer and feature key. |
-| `Camera` | Camera configurations, stream URLs, storage paths, source types, and owner bindings. |
-| `RestrictedZone` | Polygonal coordinate sets and video dimension references tied to a specific camera. |
-| `Detection` | Analytical records storing detected object class, priority, confidence, and violation flags. |
-| `AIEvent` | Operational alert events with severity, confidence, track references, and screenshot paths. |
-| `Tracking` | Durable tracking entity model (not utilized for routine per-frame tracking state). |
-| `Report` | Stored report records containing filter parameters, summary metrics, charts, and export histories. |
-| `UserSettings` | Per-user application settings, sensitivity thresholds, frame skipping, and alert toggles. |
-| `RefreshToken` | Refresh token strings, expiration timestamps, revocation flags, and client device metadata. |
-| `EmailVerificationToken` | One-time password (OTP) codes and verification tokens for account activation and email updates. |
-| `ActivityLog` | Audit log of administrative actions, user logins, and profile changes. |
+| Model                       | Schema Role and Description                                                                                             |
+| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| `Role`                      | User role definition (e.g., `Owner`, `Administrator`, `Officer`); Owner is separate from Administrator.                 |
+| `User`                      | User accounts, hashed passwords, verification state, and profile references.                                            |
+| `CustomerProfile`           | One-to-one customer lifecycle, access state, optional camera quota, and feature entitlement linked to an existing user. |
+| `CustomerFeaturePermission` | Per-customer feature grants or denials, unique by customer and feature key.                                             |
+| `Camera`                    | Camera configurations, stream URLs, storage paths, source types, and owner bindings.                                    |
+| `RestrictedZone`            | Polygonal coordinate sets and video dimension references tied to a specific camera.                                     |
+| `Detection`                 | Analytical records storing detected object class, priority, confidence, and violation flags.                            |
+| `AIEvent`                   | Operational alert events with severity, confidence, track references, and screenshot paths.                             |
+| `Tracking`                  | Durable tracking entity model (not utilized for routine per-frame tracking state).                                      |
+| `Report`                    | Stored report records containing filter parameters, summary metrics, charts, and export histories.                      |
+| `UserSettings`              | Per-user application settings, sensitivity thresholds, frame skipping, and alert toggles.                               |
+| `RefreshToken`              | Refresh token strings, expiration timestamps, revocation flags, and client device metadata.                             |
+| `EmailVerificationToken`    | One-time password (OTP) codes and verification tokens for account activation and email updates.                         |
+| `ActivityLog`               | Audit log of administrative actions, user logins, and profile changes.                                                  |
 
 ### Storage Boundaries
 
@@ -618,7 +676,6 @@ The service calculates:
 
 1. **Snapshot Generation**: `POST /reports/generate` runs the aggregation query and saves the parameters, summaries, and charts into a `Report` record. Subsequent queries read this snapshot directly.
 2. **Export Processing**:
-  
    - **PDF**: Rendered via `fpdf2` and saved to `backend/uploads/reports/` before being streamed back to the client.
 
 ---
@@ -629,79 +686,79 @@ All REST endpoints are prefixed with `/api/v1` except for the WebSocket endpoint
 
 ### Authentication — `/auth`
 
-| Method & Path | Access Control | Purpose |
-| :--- | :--- | :--- |
-| `POST /auth/register` | Public (Rate-limited) | Create a new pending Admin account and independent CustomerProfile. |
-| `POST /auth/login` | Public (Rate-limited) | Authenticate credentials and receive access and refresh tokens. |
-| `POST /auth/refresh` | Refresh Token | Exchange a valid refresh token for a new access token. |
-| `GET /auth/verify` | Public Token | Validate an email verification token. |
-| `POST /auth/verify-otp` | Public Token | Validate account using email and OTP code. |
-| `POST /auth/resend-verification` | Public (Rate-limited) | Resend an account verification message. |
-| `POST /auth/logout` | Refresh Token | Revoke the provided refresh token. |
-| `GET /auth/create-admin` | **Public** | **Diagnostic endpoint**: Returns total user count and registered usernames. |
+| Method & Path                    | Access Control        | Purpose                                                                     |
+| :------------------------------- | :-------------------- | :-------------------------------------------------------------------------- |
+| `POST /auth/register`            | Public (Rate-limited) | Create a new pending Admin account and independent CustomerProfile.         |
+| `POST /auth/login`               | Public (Rate-limited) | Authenticate credentials and receive access and refresh tokens.             |
+| `POST /auth/refresh`             | Refresh Token         | Exchange a valid refresh token for a new access token.                      |
+| `GET /auth/verify`               | Public Token          | Validate an email verification token.                                       |
+| `POST /auth/verify-otp`          | Public Token          | Validate account using email and OTP code.                                  |
+| `POST /auth/resend-verification` | Public (Rate-limited) | Resend an account verification message.                                     |
+| `POST /auth/logout`              | Refresh Token         | Revoke the provided refresh token.                                          |
+| `GET /auth/create-admin`         | **Public**            | **Diagnostic endpoint**: Returns total user count and registered usernames. |
 
 > [!WARNING]
 > The diagnostic route `GET /auth/create-admin` requires no authentication and exposes existing usernames. Remove or restrict this endpoint before deploying to production.
 
 ### Users — `/users`
 
-| Method & Path | Access Control | Purpose |
-| :--- | :--- | :--- |
-| `GET /users/profile` | Authenticated | Retrieve current user profile details. |
-| `PUT /users/profile` | Authenticated | Update current user profile details. |
-| `PUT /users/profile/password` | Authenticated | Update current user password. |
-| `POST /users/profile/password` | Authenticated | Alternate endpoint for password updates. |
-| `POST /users/profile/avatar` | Authenticated | Upload user profile avatar image. |
-| `POST /users/profile/change-email` | Authenticated | Initiate an email change verification flow. |
-| `GET /users/profile/activity` | Authenticated | Review recent activity log entries for the current user. |
-| `GET /users/profile/sessions` | Authenticated | List active refresh-token sessions and client metadata. |
-| `POST /users/profile/logout-all` | Authenticated | Invalidate all active refresh tokens for the current user. |
-| `GET /users/roles` | Authenticated | List all defined application roles. |
-| `GET /users/` | Customer Admin (own tenant) / Owner (platform-wide) | List tenant members or platform users. |
-| `POST /users/` | Customer Admin (own tenant) / Owner (explicit customer profile) | Create an Officer in the applicable tenant. |
-| `DELETE /users/{user_id}` | Customer Admin (own tenant) / Owner (platform-wide) | Remove an Officer account. |
+| Method & Path                      | Access Control                                                  | Purpose                                                    |
+| :--------------------------------- | :-------------------------------------------------------------- | :--------------------------------------------------------- |
+| `GET /users/profile`               | Authenticated                                                   | Retrieve current user profile details.                     |
+| `PUT /users/profile`               | Authenticated                                                   | Update current user profile details.                       |
+| `PUT /users/profile/password`      | Authenticated                                                   | Update current user password.                              |
+| `POST /users/profile/password`     | Authenticated                                                   | Alternate endpoint for password updates.                   |
+| `POST /users/profile/avatar`       | Authenticated                                                   | Upload user profile avatar image.                          |
+| `POST /users/profile/change-email` | Authenticated                                                   | Initiate an email change verification flow.                |
+| `GET /users/profile/activity`      | Authenticated                                                   | Review recent activity log entries for the current user.   |
+| `GET /users/profile/sessions`      | Authenticated                                                   | List active refresh-token sessions and client metadata.    |
+| `POST /users/profile/logout-all`   | Authenticated                                                   | Invalidate all active refresh tokens for the current user. |
+| `GET /users/roles`                 | Authenticated                                                   | List all defined application roles.                        |
+| `GET /users/`                      | Customer Admin (own tenant) / Owner (platform-wide)             | List tenant members or platform users.                     |
+| `POST /users/`                     | Customer Admin (own tenant) / Owner (explicit customer profile) | Create an Officer in the applicable tenant.                |
+| `DELETE /users/{user_id}`          | Customer Admin (own tenant) / Owner (platform-wide)             | Remove an Officer account.                                 |
 
 ### Cameras — `/cameras`
 
-| Method & Path | Access Control | Purpose |
-| :--- | :--- | :--- |
-| `POST /cameras/` | Customer Admin/Officer (own tenant); Owner (explicit customer profile) | Create a camera using multipart form data (name, location, type, URL/file). |
-| `GET /cameras/` | Customer Admin/Officer (own tenant); Owner (platform-wide) | List cameras available to the authenticated role. |
-| `DELETE /cameras/{camera_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Stop workers, remove camera-owned records/files, and delete the camera. |
-| `POST /cameras/{camera_id}/start` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Validate ingestion source, reserve slot, and schedule worker thread. |
-| `POST /cameras/{camera_id}/stop` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Set cooperative stop flag and mark camera status as `Offline`. |
-| `GET /cameras/{camera_id}/stream` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve authenticated MJPEG stream of latest annotated frames. |
-| `POST /cameras/{camera_id}/zones` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Create a polygonal restricted zone for a camera. |
-| `GET /cameras/{camera_id}/zones` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve zones for an authorized camera. |
-| `DELETE /cameras/{camera_id}/zones/{zone_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Delete a specific polygonal restricted zone. |
+| Method & Path                                 | Access Control                                                         | Purpose                                                                     |
+| :-------------------------------------------- | :--------------------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| `POST /cameras/`                              | Customer Admin/Officer (own tenant); Owner (explicit customer profile) | Create a camera using multipart form data (name, location, type, URL/file). |
+| `GET /cameras/`                               | Customer Admin/Officer (own tenant); Owner (platform-wide)             | List cameras available to the authenticated role.                           |
+| `DELETE /cameras/{camera_id}`                 | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Stop workers, remove camera-owned records/files, and delete the camera.     |
+| `POST /cameras/{camera_id}/start`             | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Validate ingestion source, reserve slot, and schedule worker thread.        |
+| `POST /cameras/{camera_id}/stop`              | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Set cooperative stop flag and mark camera status as `Offline`.              |
+| `GET /cameras/{camera_id}/stream`             | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Retrieve authenticated MJPEG stream of latest annotated frames.             |
+| `POST /cameras/{camera_id}/zones`             | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Create a polygonal restricted zone for a camera.                            |
+| `GET /cameras/{camera_id}/zones`              | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Retrieve zones for an authorized camera.                                    |
+| `DELETE /cameras/{camera_id}/zones/{zone_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide)             | Delete a specific polygonal restricted zone.                                |
 
 ### AI Events — `/ai/events`
 
-| Method & Path | Access Control | Purpose |
-| :--- | :--- | :--- |
-| `GET /ai/events` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Paginated query for events, with optional camera and search filters. |
-| `GET /ai/events/{event_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve detailed information for a single event. |
-| `PATCH /ai/events/{event_id}/read` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Mark a specific event as read. |
-| `POST /ai/events/read-all` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Mark all visible events as read. |
-| `POST /ai/events/manual` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Manually create an event for an authorized camera. |
-| `GET /ai/events/{event_id}/screenshot` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Download the attached JPEG screenshot for an event. |
+| Method & Path                          | Access Control                                             | Purpose                                                              |
+| :------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------------------- |
+| `GET /ai/events`                       | Customer Admin/Officer (own tenant); Owner (platform-wide) | Paginated query for events, with optional camera and search filters. |
+| `GET /ai/events/{event_id}`            | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve detailed information for a single event.                    |
+| `PATCH /ai/events/{event_id}/read`     | Customer Admin/Officer (own tenant); Owner (platform-wide) | Mark a specific event as read.                                       |
+| `POST /ai/events/read-all`             | Customer Admin/Officer (own tenant); Owner (platform-wide) | Mark all visible events as read.                                     |
+| `POST /ai/events/manual`               | Customer Admin/Officer (own tenant); Owner (platform-wide) | Manually create an event for an authorized camera.                   |
+| `GET /ai/events/{event_id}/screenshot` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Download the attached JPEG screenshot for an event.                  |
 
 ### Reports and Settings
 
-| Method & Path | Access Control | Purpose |
-| :--- | :--- | :--- |
-| `GET /reports/summary` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve tenant-scoped or platform-wide detection statistics. |
-| `GET /reports/dashboard` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve structured analytical payload for the dashboard. |
-| `POST /reports/generate` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Run authorized analytical aggregations and save a report. |
-| `GET /reports/` | Customer Admin/Officer (own tenant); Owner (platform-wide) | List saved report snapshots with search and pagination. |
-| `GET /reports/{report_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve details and charts for a saved report. |
-| `DELETE /reports/{report_id}` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Delete an authorized saved report. |
-| `GET /reports/export/csv?report_id=...` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as CSV. |
-| `GET /reports/export/excel?report_id=...` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as Excel. |
-| `GET /reports/export/pdf?report_id=...` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as PDF. |
-| `GET /settings/` | Authenticated customer; Owner's own account | Retrieve settings for the authenticated user. |
-| `PUT /settings/` | Authenticated customer; Owner's own account | Update user settings and propagate to the active AI engine. |
-| `POST /settings/reset` | Authenticated customer; Owner's own account | Reset the current user's settings. |
+| Method & Path                             | Access Control                                             | Purpose                                                       |
+| :---------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------------ |
+| `GET /reports/summary`                    | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve tenant-scoped or platform-wide detection statistics. |
+| `GET /reports/dashboard`                  | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve structured analytical payload for the dashboard.     |
+| `POST /reports/generate`                  | Customer Admin/Officer (own tenant); Owner (platform-wide) | Run authorized analytical aggregations and save a report.     |
+| `GET /reports/`                           | Customer Admin/Officer (own tenant); Owner (platform-wide) | List saved report snapshots with search and pagination.       |
+| `GET /reports/{report_id}`                | Customer Admin/Officer (own tenant); Owner (platform-wide) | Retrieve details and charts for a saved report.               |
+| `DELETE /reports/{report_id}`             | Customer Admin/Officer (own tenant); Owner (platform-wide) | Delete an authorized saved report.                            |
+| `GET /reports/export/csv?report_id=...`   | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as CSV.                           |
+| `GET /reports/export/excel?report_id=...` | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as Excel.                         |
+| `GET /reports/export/pdf?report_id=...`   | Customer Admin/Officer (own tenant); Owner (platform-wide) | Export an authorized report as PDF.                           |
+| `GET /settings/`                          | Authenticated customer; Owner's own account                | Retrieve settings for the authenticated user.                 |
+| `PUT /settings/`                          | Authenticated customer; Owner's own account                | Update user settings and propagate to the active AI engine.   |
+| `POST /settings/reset`                    | Authenticated customer; Owner's own account                | Reset the current user's settings.                            |
 
 ---
 
@@ -710,7 +767,8 @@ All REST endpoints are prefixed with `/api/v1` except for the WebSocket endpoint
 ### Access and Refresh Tokens
 
 - **Password Hashing**: Passwords are hashed using bcrypt with 12 rounds. A minimum length of 8 characters is enforced during registration and password updates.
-- **Access Tokens**: Short-lived JSON Web Tokens signed using HMAC-SHA256 (`HS256`). Payloads contain `user_id`, `role`, `username`, and an `exp` expiration claim (configured via `ACCESS_TOKEN_EXPIRE_MINUTES`, defaulting to 60 minutes).
+- **Access Tokens**: Legacy continues to validate Website credentials and store refresh tokens. After successful login or refresh, it sends Central a short-lived, replay-protected signed assertion; Central issues the Website access token using its dedicated EdDSA key. Legacy never loads the Central private key. The login and refresh response formats remain unchanged. Legacy verifies Central tokens through its Website-only JWKS mechanism and continues to accept existing HS256 Website sessions during transition; authorization still resolves from the receiving runtime's database.
+- **Website Signing Keys**: Central Website keys use the existing protected Central signing-key registry and have a separate owner-managed lifecycle. `GET /api/v1/.well-known/website-jwks.json` publishes only active and retired Website public keys. Legacy fetches it from the configured trusted HTTPS `AEROGUARD_CENTRAL_ORIGIN`, caches it for at most 60 seconds, and may take up to that interval to observe a key revocation. Central must have an active Website key before it can issue these tokens. The frontend continues to use the Legacy API; no frontend routing change is required.
 - **Refresh Tokens**: Randomly generated tokens stored in the `RefreshToken` database table alongside client metadata and a 7-day expiration timestamp.
 - **Session Revocation**: Logging out invalidates the provided refresh token. The `/users/profile/logout-all` endpoint revokes all refresh tokens belonging to the user. Protected requests resolve the user and role from the database, so role changes and account deactivation take effect immediately.
 - **Registration Lifecycle**: Each self-registration receives the `Admin` role and creates an independent pending `CustomerProfile`. Email verification (optional, controlled by `REQUIRE_EMAIL_VERIFICATION`) only moves a new account to the activation queue; Owner activation must set the profile to `PLATFORM_CUSTOMER` and `ACTIVE` before customer APIs are available.
@@ -731,40 +789,40 @@ All REST endpoints are prefixed with `/api/v1` except for the WebSocket endpoint
 
 The backend reads configuration settings from `backend/.env` via `backend/app/database/session.py`. `DATABASE_URL` must be set before initializing the database module.
 
-| Environment Variable | Default Value | Description and Operational Guidance |
-| :--- | :--- | :--- |
-| `DATABASE_URL` | *Required* | SQLAlchemy connection URI. Must target a valid PostgreSQL database. |
-| `SECRET_KEY` | Source fallback in development | Secret key used to sign JWT access tokens. Production startup requires an explicitly configured secret of at least 32 bytes. |
-| `JWT_SECRET` | None | Fallback secret name checked if `SECRET_KEY` is not present. |
-| `ALGORITHM` | `HS256` | Cryptographic signing algorithm for JWT tokens. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Lifetime of issued JWT access tokens in minutes. |
-| `REQUIRE_EMAIL_VERIFICATION` | `false` | When `true`, requires email verification before account login. |
-| `EMAIL_VERIFICATION_EXPIRE_MINUTES`| `15` | Expiration lifetime for email verification tokens and OTP codes. |
-| `SMTP_HOST` | None | Hostname for the outbound SMTP mail server. |
-| `SMTP_PORT` | `587` | Port for the outbound SMTP mail server. |
-| `SMTP_USERNAME` / `SMTP_USER` | None | Authentication username for SMTP delivery. |
-| `SMTP_PASSWORD` / `SMTP_PASS` | None | Authentication password for SMTP delivery. |
-| `MAIL_FROM` / `EMAIL_FROM` | `no-reply@aeroguard.local` | Sender address used for outgoing email messages. |
-| `MAIL_FROM_NAME` | `AeroGuard AI` | Display name used on outgoing email notifications. |
-| `FRONTEND_BASE` | `http://localhost:5173` | Base client URL used when generating email verification links. |
-| `HOST` | `127.0.0.1` | Network bind address for `python -m app.main`. Blank/wildcard values resolve to loopback. |
-| `PORT` | `8000` | Port for `python -m app.main`. |
-| `GO2RTC_ENABLED` | `true` | Enables go2rtc source registration and live player URL generation. |
-| `GO2RTC_EXECUTABLE` | `backend/tools/go2rtc.exe` on Windows | Optional path override for the go2rtc executable. |
-| `GO2RTC_CONFIG_PATH` | `backend/config/go2rtc.yaml` | Optional path override for the go2rtc configuration. |
-| `GO2RTC_BASE_URL` | `http://127.0.0.1:1984` | go2rtc API base URL used by the backend. |
-| `GO2RTC_RTSP_URL` | `rtsp://127.0.0.1:8556` | Base URL used to build per-camera AI restream URLs. |
+| Environment Variable                | Default Value                         | Description and Operational Guidance                                                                                                              |
+| :---------------------------------- | :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                      | _Required_                            | SQLAlchemy connection URI. Must target a valid PostgreSQL database.                                                                               |
+| `SECRET_KEY`                        | Source fallback in development        | Secret used for Legacy Website and existing HS256 Desktop JWTs. Production startup requires an explicitly configured secret of at least 32 bytes. |
+| `JWT_SECRET`                        | None                                  | Fallback secret name checked if `SECRET_KEY` is not present.                                                                                      |
+| `ALGORITHM`                         | `HS256`                               | Algorithm for existing HMAC JWT paths; Central Website signing uses fixed EdDSA.                                                                  |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`       | `60`                                  | Lifetime of issued JWT access tokens in minutes.                                                                                                  |
+| `REQUIRE_EMAIL_VERIFICATION`        | `false`                               | When `true`, requires email verification before account login.                                                                                    |
+| `EMAIL_VERIFICATION_EXPIRE_MINUTES` | `15`                                  | Expiration lifetime for email verification tokens and OTP codes.                                                                                  |
+| `SMTP_HOST`                         | None                                  | Hostname for the outbound SMTP mail server.                                                                                                       |
+| `SMTP_PORT`                         | `587`                                 | Port for the outbound SMTP mail server.                                                                                                           |
+| `SMTP_USERNAME` / `SMTP_USER`       | None                                  | Authentication username for SMTP delivery.                                                                                                        |
+| `SMTP_PASSWORD` / `SMTP_PASS`       | None                                  | Authentication password for SMTP delivery.                                                                                                        |
+| `MAIL_FROM` / `EMAIL_FROM`          | `no-reply@aeroguard.local`            | Sender address used for outgoing email messages.                                                                                                  |
+| `MAIL_FROM_NAME`                    | `AeroGuard AI`                        | Display name used on outgoing email notifications.                                                                                                |
+| `FRONTEND_BASE`                     | `http://localhost:5174`               | Base client URL used when generating email verification links.                                                                                    |
+| `HOST`                              | `127.0.0.1`                           | Network bind address for `python -m app.main`. Blank/wildcard values resolve to loopback.                                                         |
+| `PORT`                              | `8000`                                | Port for `python -m app.main`.                                                                                                                    |
+| `GO2RTC_ENABLED`                    | `true`                                | Enables go2rtc source registration and live player URL generation.                                                                                |
+| `GO2RTC_EXECUTABLE`                 | `backend/tools/go2rtc.exe` on Windows | Optional path override for the go2rtc executable.                                                                                                 |
+| `GO2RTC_CONFIG_PATH`                | `backend/config/go2rtc.yaml`          | Optional path override for the go2rtc configuration.                                                                                              |
+| `GO2RTC_BASE_URL`                   | `http://127.0.0.1:1984`               | go2rtc API base URL used by the backend.                                                                                                          |
+| `GO2RTC_RTSP_URL`                   | `rtsp://127.0.0.1:8556`               | Base URL used to build per-camera AI restream URLs.                                                                                               |
 
 ### Frontend Environment
 
 Frontend settings are loaded by Vite during development and asset compilation.
 
-| Environment Variable | Default Value | Description and Operational Guidance |
-| :--- | :--- | :--- |
-| `VITE_API_BASE_URL` | `/api/v1` | Base path used by the Axios client. |
-| `VITE_WS_BASE_URL` | `window.location.origin` | WebSocket server base URL (client appends `/ws/dashboard?token=...`). |
-| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Target URL used by the Vite dev server to proxy `/api`, `/ws`, and `/uploads`. |
-| `VITE_GO2RTC_BASE_URL` | `/go2rtc` | Same-origin base path for the go2rtc browser API; Vite proxies it to the local go2rtc service. |
+| Environment Variable    | Default Value            | Description and Operational Guidance                                                           |
+| :---------------------- | :----------------------- | :--------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`     | `/api/v1`                | Base path used by the Axios client.                                                            |
+| `VITE_WS_BASE_URL`      | `window.location.origin` | WebSocket server base URL (client appends `/ws/dashboard?token=...`).                          |
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000`  | Target URL used by the Vite dev server to proxy `/api`, `/ws`, and `/uploads`.                 |
+| `VITE_GO2RTC_BASE_URL`  | `/go2rtc`                | Same-origin base path for the go2rtc browser API; Vite proxies it to the local go2rtc service. |
 
 #### Windows Desktop Central connection
 
@@ -844,6 +902,18 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 The API will be available at `http://127.0.0.1:8000`, with interactive docs at `/docs` and `/redoc`.
 
+For Desktop OAuth during local Windows development, start that Website backend in a PowerShell process configured for the Legacy development profile and the same loopback Central issuer used by Electron:
+
+```powershell
+$env:ENVIRONMENT = "development"
+$env:AEROGUARD_RUNTIME_PROFILE = "legacy"
+$env:AEROGUARD_ALLOW_LEGACY_PROFILE = "1"
+$env:AEROGUARD_DEV_CENTRAL_ORIGIN = "http://127.0.0.1:8000"
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+These settings are process-local and do not change `backend/.env` or its `DATABASE_URL`. Do not use the development Central origin in production.
+
 ### Frontend Setup
 
 In a separate terminal, navigate to the `frontend` directory, install dependencies, and start the development server:
@@ -854,19 +924,24 @@ npm ci
 npm run dev
 ```
 
-The frontend will run at `http://localhost:5173` and proxy requests to `http://127.0.0.1:8000`.
+The Website portal will run at `http://localhost:5174` and proxy requests to the Legacy Website Backend at `http://127.0.0.1:8002`.
+
+The development topology is Central on port 8000, Desktop Local on 8001, Legacy Website Backend on 8002, Website Vite on 5174, and Desktop Renderer on 5175. The Website Vite server proxies API requests to Legacy. `npm run electron:dev` verifies the Website backend's readiness profile/database, OpenAPI routes, and non-credential login/portal responses before proceeding. On Windows, `.\run-aeroguard-dev.ps1` starts the full stack and requires the Central PostgreSQL URL to be separately injected into the process; it never derives that URL from Legacy `DATABASE_URL`. The launcher does not run migrations. `.\run-desktop-dev.ps1` checks that `aeroguard_local` exists and matches the Local ORM schema and migration head before starting Electron. This preflight is read-only; the launcher does not create or migrate a database. Electron uses the Website at `http://localhost:5174` for account authorization and serves the separate Desktop renderer at `http://127.0.0.1:5175`. For local OAuth, the development launcher configures the Local runtime to trust only `http://127.0.0.1:8000` as its Central issuer; packaged builds continue to use their configured HTTPS Central API. Direct `npm run electron:dev` use from `frontend/` requires Website Vite on port 5174 and `AEROGUARD_LOCAL_DATABASE_URL` to be configured already.
 
 ### Running Together
 
 When both services are running, the application exposes the following endpoints:
 
-| Component | Target URL |
-| :--- | :--- |
-| **Frontend Dashboard** | `http://localhost:5173` |
-| **Backend REST API** | `http://127.0.0.1:8000/api/v1` |
-| **Interactive OpenAPI Documentation** | `http://127.0.0.1:8000/docs` |
-| **ReDoc Technical Specification** | `http://127.0.0.1:8000/redoc` |
-| **Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8000/ws/dashboard?token=<access-token>` |
+| Component                               | Target URL                                              |
+| :-------------------------------------- | :------------------------------------------------------ |
+| **Central Backend**                     | `http://127.0.0.1:8000`                                 |
+| **Website Portal**                      | `http://localhost:5174`                                 |
+| **Legacy Website REST API**             | `http://127.0.0.1:8002/api/v1`                          |
+| **Legacy Website API Documentation**    | `http://127.0.0.1:8002/docs`                            |
+| **Desktop Renderer**                    | `http://127.0.0.1:5175`                                 |
+| **Desktop Local Backend API**           | `http://127.0.0.1:8001/api/v1`                          |
+| **Desktop Local Readiness**             | `http://127.0.0.1:8001/health/ready`                    |
+| **Website Telemetry & Alarm WebSocket** | `ws://127.0.0.1:8002/ws/dashboard?token=<access-token>` |
 
 ### Production-Oriented Command Example
 
@@ -878,7 +953,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
 
 > [!IMPORTANT]
 > Because camera workers and stream states are maintained in-process within the singleton `AIProcessor`, running Uvicorn with multiple workers (`--workers > 1`) will partition stream memory across separate processes. In this architecture, run a single backend worker process per host.
-> 
+>
 > Build the frontend for production using `npm run build` and serve the compiled assets in `frontend/dist/` via a production web server.
 
 ---
@@ -887,18 +962,18 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
 
 ### Technology Stack
 
-| Architecture Layer | Core Technologies and Packages |
-| :--- | :--- |
-| **Frontend Framework** | React, TypeScript, Vite, React Router |
-| **Styling & Animation** | Tailwind CSS, Lucide React, Framer Motion |
-| **Data Fetching & Visualization** | Axios, Recharts, React Context API |
-| **Internationalization** | i18next, react-i18next |
-| **Backend HTTP & Routing** | FastAPI, Starlette, Uvicorn |
-| **Database & Migrations** | SQLAlchemy, psycopg2-binary, Alembic |
-| **Security & Authentication** | python-jose (JWT), passlib / bcrypt, python-dotenv |
-| **Inference & Computer Vision** | OpenCV (headless), NumPy, PyTorch, Ultralytics YOLO |
-| **Document Compilation** | fpdf2 (PDF), pandas, openpyxl (Excel) |
-| **Real-Time Communication** | Native WebSockets |
+| Architecture Layer                | Core Technologies and Packages                      |
+| :-------------------------------- | :-------------------------------------------------- |
+| **Frontend Framework**            | React, TypeScript, Vite, React Router               |
+| **Styling & Animation**           | Tailwind CSS, Lucide React, Framer Motion           |
+| **Data Fetching & Visualization** | Axios, Recharts, React Context API                  |
+| **Internationalization**          | i18next, react-i18next                              |
+| **Backend HTTP & Routing**        | FastAPI, Starlette, Uvicorn                         |
+| **Database & Migrations**         | SQLAlchemy, psycopg2-binary, Alembic                |
+| **Security & Authentication**     | python-jose (JWT), passlib / bcrypt, python-dotenv  |
+| **Inference & Computer Vision**   | OpenCV (headless), NumPy, PyTorch, Ultralytics YOLO |
+| **Document Compilation**          | fpdf2 (PDF), pandas, openpyxl (Excel)               |
+| **Real-Time Communication**       | Native WebSockets                                   |
 
 ### Backend Dependencies
 
@@ -911,13 +986,15 @@ Backend requirements are pinned in `backend/requirements.txt`. Note that:
 
 Available scripts defined in `frontend/package.json`:
 
-| Command | Action Performed |
-| :--- | :--- |
-| `npm ci` | Clean installation of all dependencies strictly matching `package-lock.json`. |
-| `npm run dev` | Starts the Vite development server with hot module replacement and proxying. |
-| `npm run build` | Runs TypeScript compilation (`tsc -b`) and bundles production assets. |
-| `npm run preview` | Serves the locally compiled production build for preview testing. |
-| `npm run lint` | Executes ESLint to validate frontend code style and typing. |
+| Command                           | Action Performed                                                                                                                                                        |
+| :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm ci`                          | Clean installation of all dependencies strictly matching `package-lock.json`.                                                                                           |
+| `npm run dev`                     | Starts the Website portal in Vite with hot module replacement and API proxying.                                                                                         |
+| `npm run electron:dev`            | Reuses the Website-Mode Vite server on port 5174, then starts the Desktop-mode Vite server on port 5175 and Electron.                                                   |
+| `.\run-desktop-dev.ps1` (Windows) | Performs a read-only Local database preflight, sets temporary Local runtime environment values, then starts Desktop Mode. Keep the Website server running on port 5174. |
+| `npm run build`                   | Runs TypeScript compilation (`tsc -b`) and bundles production assets.                                                                                                   |
+| `npm run preview`                 | Serves the locally compiled production build for preview testing.                                                                                                       |
+| `npm run lint`                    | Executes ESLint to validate frontend code style and typing.                                                                                                             |
 
 ---
 
@@ -934,17 +1011,17 @@ python -m pytest tests
 
 #### Key Test Modules
 
-| Test File | Verification Area |
-| :--- | :--- |
-| `test_multi_camera_runtime.py` | Multi-stream worker isolation, start/stop lifecycle, and concurrent workers. |
-| `test_alert_screenshot_persistence.py`| Verification of disk persistence for event screenshots. |
-| `test_report_service.py` | Detection metrics aggregation and analytical calculations. |
-| `test_camera_ownership.py` | User and administrator authorization checks on camera access. |
-| `test_camera_stream_auth.py` | Authentication enforcement on the MJPEG stream endpoint. |
-| `test_auth_flow.py`, `test_auth_datetime.py` | Password validation, token generation, and expiration mechanics. |
-| `test_person_identity.py` | In-memory session identity registry behavior. |
-| `test_rule_line_coordinates.py` | Geometric coordinate normalization for zones and tripwire lines. |
-| `test_detection_persistence.py` | Database persistence logic for detections and alert events. |
+| Test File                                    | Verification Area                                                            |
+| :------------------------------------------- | :--------------------------------------------------------------------------- |
+| `test_multi_camera_runtime.py`               | Multi-stream worker isolation, start/stop lifecycle, and concurrent workers. |
+| `test_alert_screenshot_persistence.py`       | Verification of disk persistence for event screenshots.                      |
+| `test_report_service.py`                     | Detection metrics aggregation and analytical calculations.                   |
+| `test_camera_ownership.py`                   | User and administrator authorization checks on camera access.                |
+| `test_camera_stream_auth.py`                 | Authentication enforcement on the MJPEG stream endpoint.                     |
+| `test_auth_flow.py`, `test_auth_datetime.py` | Password validation, token generation, and expiration mechanics.             |
+| `test_person_identity.py`                    | In-memory session identity registry behavior.                                |
+| `test_rule_line_coordinates.py`              | Geometric coordinate normalization for zones and tripwire lines.             |
+| `test_detection_persistence.py`              | Database persistence logic for detections and alert events.                  |
 
 Run a focused subset of tests:
 
@@ -973,7 +1050,7 @@ npm run build
 
 ### Vite Cannot Reach API or WebSocket
 
-- Verify that both the backend (`http://127.0.0.1:8000`) and the Vite development server (`http://localhost:5173`) are running simultaneously.
+- Verify that the Legacy backend (`http://127.0.0.1:8002`) and the Website Vite development server (`http://localhost:5174`) are running simultaneously.
 - If running the backend on a custom port, update `VITE_API_PROXY_TARGET` in your frontend environment file.
 - Inspect the browser console and network panel for HTTP 401/403 responses or WebSocket handshake rejections. Remember that WebSocket connections require a valid token query parameter.
 
@@ -1016,7 +1093,7 @@ npm run build
 - **Protected Upload Files**: There is no public static mount for `backend/uploads`. Avatar, video, and event files under `/uploads` require authenticated authorization and a matching database record; customer users are tenant-scoped and Owner is platform-wide. Files without a supported ownership record are intentionally not served.
 - **Legacy Tenant Mapping**: Ambiguous legacy Officer membership and reports without verified tenant ownership remain preserved and unavailable to customer tenants until reviewed and explicitly mapped. Migration 006 is prepared but has not been run; it does not backfill ownership.
 - **Client Token Storage**: Access tokens are stored in browser `localStorage` and passed to WebSockets via URL query parameters. Use TLS (`https://` and `wss://`) to protect tokens in transit, and avoid logging full WebSocket query strings.
-- **CORS Configuration**: By default, CORS origins are restricted to `http://localhost:5173` and `http://127.0.0.1:5173`. Update allowed origins when deploying to other domains.
+- **CORS Configuration**: By default, CORS origins are restricted to `http://localhost:5174` and `http://127.0.0.1:5174`. Update allowed origins when deploying to other domains.
 - **Worker Memory Isolation**: Ingestion workers run as background threads within the main backend process. If the process terminates, all active streams stop and in-memory tracking states are cleared.
 - **File Upload Limits**: While extension and 200 MiB size checks are enforced, file storage quotas, automated file cleanup, and virus scanning must be configured at the infrastructure level.
 - **Authentication Helper Variations**: The backend source also contains separate auth helpers in `security.py` and `auth_middleware.py`. Verify the specific route dependency when assessing access behavior; a router's tag or module name does not prove a uniform permission policy.
@@ -1028,23 +1105,23 @@ npm run build
 
 The following supplemental documentation files are located in the `docs/` directory:
 
-| Document | Subject |
-| :--- | :--- |
-| [Architecture](docs/Architecture.md) | In-depth technical architecture and subsystem interactions |
-| [API](docs/API.md) | Extended REST endpoint specifications and request payloads |
-| [AI](docs/AI.md) | Computer vision pipeline and model inference mechanics |
-| [Auth](docs/Auth.md) | Authentication models, token lifecycles, and RBAC rules |
-| [CameraPipeline](docs/CameraPipeline.md) | Video ingestion, frame decoding, and worker thread lifecycle |
-| [Database](docs/Database.md) | Database schema documentation and table relationships |
-| [Dependencies](docs/Dependencies.md) | Detailed dependency inventory across backend and frontend |
-| [EnvVars](docs/EnvVars.md) | Complete environment variable configuration reference |
-| [FolderStructure](docs/FolderStructure.md) | Directory hierarchy and file organization guide |
-| [Installation](docs/Installation.md) | Extended deployment and environment setup instructions |
-| [Reference](docs/Reference.md) | System specifications and operational reference guide |
-| [Reports](docs/Reports.md) | Reporting engine, aggregation logic, and export options |
-| [Security](docs/Security.md) | Security policies, authentication flows, and known limitations |
-| [Settings](docs/Settings.md) | User settings schemas and runtime configuration guide |
-| [WebSockets](docs/WebSockets.md) | Real-time communication protocol and message schemas |
+| Document                                   | Subject                                                        |
+| :----------------------------------------- | :------------------------------------------------------------- |
+| [Architecture](docs/Architecture.md)       | In-depth technical architecture and subsystem interactions     |
+| [API](docs/API.md)                         | Extended REST endpoint specifications and request payloads     |
+| [AI](docs/AI.md)                           | Computer vision pipeline and model inference mechanics         |
+| [Auth](docs/Auth.md)                       | Authentication models, token lifecycles, and RBAC rules        |
+| [CameraPipeline](docs/CameraPipeline.md)   | Video ingestion, frame decoding, and worker thread lifecycle   |
+| [Database](docs/Database.md)               | Database schema documentation and table relationships          |
+| [Dependencies](docs/Dependencies.md)       | Detailed dependency inventory across backend and frontend      |
+| [EnvVars](docs/EnvVars.md)                 | Complete environment variable configuration reference          |
+| [FolderStructure](docs/FolderStructure.md) | Directory hierarchy and file organization guide                |
+| [Installation](docs/Installation.md)       | Extended deployment and environment setup instructions         |
+| [Reference](docs/Reference.md)             | System specifications and operational reference guide          |
+| [Reports](docs/Reports.md)                 | Reporting engine, aggregation logic, and export options        |
+| [Security](docs/Security.md)               | Security policies, authentication flows, and known limitations |
+| [Settings](docs/Settings.md)               | User settings schemas and runtime configuration guide          |
+| [WebSockets](docs/WebSockets.md)           | Real-time communication protocol and message schemas           |
 
 > [!NOTE]
 > Those documents provide additional detail but may not all be synchronized with the current implementation. Cross-check behavior-dependent instructions against source. No `docs/Localization.md` or `docs/Notifications.md` was present in the inspected documentation directory.
@@ -1062,7 +1139,6 @@ To contribute changes to AeroGuard AI:
 5. Update relevant technical documentation in `docs/` and review your changes with `git diff --check`.
 
 There is no separate root contribution guide in the files inventoried above. Avoid claiming tests passed unless they were run in the environment being reported.
-
 
 ## Copyright and Intellectual Property
 
