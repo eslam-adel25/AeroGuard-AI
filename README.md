@@ -4,66 +4,96 @@
 
 # AeroGuard AI
 
-<!-- PROJECT OVERVIEW -->
+</div>
+<!-- PROJECT STATUS -->
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Core%20Features-Implemented-2ea44f?style=flat-square" />
-  <img src="https://img.shields.io/badge/Advanced%20Features-Under%20Testing-d97706?style=flat-square" />
-  <img src="https://img.shields.io/badge/Fire%20Device-Prototype%20In%20Progress-e67e22?style=flat-square" />
-  <img src="https://img.shields.io/badge/Drone-Planned-8a8f98?style=flat-square" />
+  <img src="https://img.shields.io/badge/Core_Features-Implemented-2ea44f?style=flat-square" alt="Core Features Implemented" />
+  <img src="https://img.shields.io/badge/Advanced_Features-Under_Testing-d97706?style=flat-square" alt="Advanced Features Under Testing" />
+  <img src="https://img.shields.io/badge/Fire_Device-Prototype_In_Progress-e67e22?style=flat-square" alt="Fire Device Prototype In Progress" />
+  <img src="https://img.shields.io/badge/Drone-Planned-8a8f98?style=flat-square" alt="Drone Planned" />
 </p>
 
 ---
 
-## 01. AeroGuard AI – Smart Surveillance Platform
+## 1. Smart Surveillance Platform
 
-AeroGuard AI is an intelligent security surveillance platform powered by Artificial Intelligence (AI) and Computer Vision. It aims to enhance traditional surveillance systems by analyzing camera streams, detecting events, and centrally documenting and managing them through a unified interface.
+AeroGuard AI is an intelligent security surveillance platform powered by Artificial Intelligence (AI) and Computer Vision. It enhances traditional surveillance systems by analyzing camera streams, detecting events, and centrally documenting and managing them through a unified interface.
 
 ### Implemented Features
 
-- **Intrusion and Restricted Area Detection:** Detects unauthorized entry into predefined restricted areas and generates alerts when violations are detected.
-- **Fire and Smoke Detection:** Analyzes camera streams to identify potential signs of fire and smoke.
-- **Abandoned Object Detection:** Detects unattended bags and other objects left behind in monitored areas.
-- **Smart People Counting:** Uses virtual lines at entrances to track movement direction and record the number of entries and exits.
-- **Centralized Dashboard:** Displays recorded events, their details, and timestamps.
-- **Camera Status Monitoring:** Displays the number and operational status of connected and disconnected cameras.
-- **Event Documentation:** Captures and stores a screenshot for each detected event, making it easier to review incidents and access their associated recordings.
+- **Intrusion and Restricted Area Detection**  
+  Detects unauthorized entry into predefined restricted areas and generates alerts when violations occur.
 
-### Programmatically Implemented Features Under Testing
+- **Fire and Smoke Detection**  
+  Analyzes camera streams to identify potential signs of fire and smoke.
 
-- **Image-Based Person Search:** Allows users to provide a reference image, enabling the system to search for visually matching individuals across different surveillance camera streams.
-- **Human Behavior Analysis:** Analyzes movement patterns and identifies unusual behavioral activities that may require further review or trigger alerts.
+- **Abandoned Object Detection**  
+  Detects unattended bags and other objects left behind in monitored areas.
+
+- **Smart People Counting**  
+  Uses virtual lines at entrances to track movement direction and record the number of entries and exits.
+
+- **Centralized Dashboard**  
+  Displays recorded events, their details, and timestamps.
+
+- **Camera Status Monitoring**  
+  Displays the number and operational status of connected and disconnected cameras.
+
+- **Event Documentation**  
+  Captures and stores a screenshot for each detected event, making it easier to review incidents and access their associated recordings.
+
+### Additional Features Under Testing
+
+- **Image-Based Person Search**  
+  Allows users to provide a reference image, enabling the system to search for visually matching individuals across different surveillance camera streams.
+
+- **Human Behavior Analysis**  
+  Analyzes movement patterns and identifies unusual behavioral activities that may require further review or trigger alerts.
 
 ---
 
-## 02. AeroGuard Fire Suppression Device
+## 2. AeroGuard Fire Suppression Device
 
-The project includes the development of a specialized fire suppression device designed to extinguish fires without using water or conventional fire extinguishers. It is intended to become an integral part of the AeroGuard integrated incident response system.
+The project includes the development of a specialized fire suppression device designed to extinguish fires without using water or conventional fire extinguishers. It is intended to become an integral part of the AeroGuard incident response system.
 
 ### Development Status
 
-The first development phase has been completed, and the project has now moved into its second phase, which focuses on manufacturing the initial prototype.
+<blockquote>
+<strong>Phase 1 — Completed</strong>
 
-The manufacturing process is currently underway. The device has not yet undergone testing and has not reached the production stage.
+Initial development and component selection have been completed.
+
+<strong>Phase 2 — Prototype Manufacturing</strong>
+
+The project is currently in its second phase, focusing on manufacturing the initial prototype.
+
+The device has not yet undergone testing and has not reached the production stage.
+
+</blockquote>
 
 ---
 
-## 03. Drone Integration
+## 3. Drone Integration
 
-The project's future vision includes integrating the fire suppression device with a drone capable of carrying the device and autonomously navigating to an incident location when an event is detected by the AeroGuard platform, supporting remote incident response.
+The project's future vision includes integrating the fire suppression device with a drone capable of carrying the device and autonomously navigating to an incident location when an event is detected by the AeroGuard platform.
 
-The drone is also planned to be equipped with an AI-powered camera integrated with the surveillance network. This integration is intended to leverage existing camera feeds to locate incidents more accurately and assist in searching for missing persons, including areas that are difficult for fixed surveillance cameras to cover.
+The drone is also planned to feature an AI-powered camera integrated with the surveillance network. This integration is intended to leverage existing camera feeds to improve incident localization, assist in searching for missing persons, and cover areas that may be difficult for fixed surveillance cameras to monitor.
 
 ### Implementation Status
 
+<blockquote>
+<strong>Planned — Pending Required Authorizations</strong>
+
 Drone development has not started yet, as the project requires the necessary permits and authorizations from the relevant military authorities, which have not yet been granted.
 
-Therefore, drone development and its integration with the platform and fire suppression device remain part of the project's future development phases.
+Drone development and its integration with the platform and fire suppression device remain part of the project's future development phases.
+
+</blockquote>
 
 ---
 
-<!-- END OF PROJECT OVERVIEW -->
-
+<div align="center">
 <img src="docs/assets/technology-stack.svg" alt="AeroGuard AI technology stack grouped by languages, frontend, backend, AI and vision, database, APIs and security, reporting, and development tools" width="100%" />
 
 **Camera monitoring, AI-assisted detection, event review, and operational reporting**
